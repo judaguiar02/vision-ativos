@@ -1,5 +1,7 @@
 import { $, $$, esc, toast, modal, confirmBox, formData, fmtNum, docId, nowISO, STATUS, CARACT } from '../util.js';
-import { getCentros, getLocais, deleteAtivo, saveAtivo, nextPlaqueta, getFaixas } from '../services.js';
+import { getCentros, getLocais, deleteAtivo, saveAtivo, nextPlaqueta, getFaixas, getInventario, getExcluidos } from '../services.js';
+import { stInv } from './visao.js';
+import { icon } from '../icons.js';
 import { openAtivoForm } from '../components/ativoForm.js';
 
 const stBadge = (s) => `<span class="badge st-${s}">${STATUS[s] || s}</span>`;
@@ -22,11 +24,13 @@ async function listCentros(view, app, alive) {
   const centros = await getCentros(app, true);
   const locais = await getLocais(app, null, true);
   const minhas = (await getFaixas(app, true)).filter((f) => f.uid === app.user.uid);
+  const excl = await getExcluidos(app, true).catch(() => []);
   if (!alive()) return;
   view.innerHTML = `
   <div class="crumbs"><b>Centros de custo</b></div>
   <p class="lead">Escolha o centro de custo onde você vai coletar.</p>
-  ${minhas.length ? `<p>Sua faixa de plaquetas: ${minhas.map((f) => `<span class="faixa-tag">${esc(f.ini)} a ${esc(f.fim)}</span>`).join(' ')}</p>` : ''}
+  ${excl.length ? `<a class="note naoinv" href="#/naoinventariar">${icon('ban', 18)} <span><b>${fmtNum(excl.length)} item(ns) não devem ser inventariados</b> neste inventário. Toque para ver as fotos antes de etiquetar.</span></a>` : ''}
+  ${minhas.length ? `<p>Seus lotes de plaquetas: ${minhas.map((f) => `<span class="faixa-tag">${esc(f.ini)} a ${esc(f.fim)}</span>`).join(' ')}</p>` : ''}
   ${app.isGerente() ? '<div class="row-actions left"><button class="btn primary" id="novoC">+ Novo centro de custo</button></div>' : ''}
   <div class="tiles">${centros.map((c) => {
     const ls = locais.filter((l) => l.centroId === c.id);
@@ -59,16 +63,27 @@ export async function centroForm(app, c = {}) {
   });
 }
 
+const tecnicosAtivos = async (app) => (await app.db.list('users')).filter((u) => u.perfil !== 'cliente' && u.ativo !== false).sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
+
 export async function localForm(app, centro, l = {}) {
+  const gestor = app.isGerente();
+  const tecs = gestor ? await tecnicosAtivos(app) : [];
   return modal(l.id ? 'Editar local' : `Novo local em ${centro.nome}`, `<form id="lf">
     <label>Nome do local *<input name="nome" required value="${esc(l.nome || '')}" placeholder="Ex.: SALA 2, GALPÃO A"></label>
-    <div class="g2"><label>Responsável<input name="responsavel" value="${esc(l.responsavel || '')}"></label>
+    <div class="g2"><label>Pavimento<input name="pavimento" value="${esc(l.pavimento || '')}" placeholder="Ex.: TÉRREO, 1º ANDAR" style="text-transform:uppercase"></label>
+    <label>Processo / área<input name="processo" value="${esc(l.processo || '')}" placeholder="Ex.: PRODUÇÃO, ESCRITÓRIO" style="text-transform:uppercase"></label></div>
+    ${gestor ? `<label>Técnico responsável (Vision Core)<select name="responsavelUid"><option value="">Ninguém</option>${tecs.map((u) => `<option value="${esc(u.id)}" ${l.responsavelUid === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>` : ''}
+    <div class="g2"><label>Responsável do cliente no local<input name="responsavel" value="${esc(l.responsavel || '')}"></label>
     <label>E-mail<input name="email" type="email" value="${esc(l.email || '')}"></label></div>
     <div class="err" id="lerr"></div></form>`, {
     actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', cls: 'primary', onClick: async (w) => {
       const f = formData($('#lf', w));
       if (!f.nome) { $('#lerr', w).textContent = 'Informe o nome.'; return false; }
       const id = l.id || docId(`${centro.id}-${f.nome}`);
+      if (!l.id && (await app.db.get(app.invPath(`locais/${id}`)))) { $('#lerr', w).textContent = 'Já existe um local com esse nome neste centro de custo.'; return false; }
+      if (gestor) { const u = tecs.find((x) => x.id === f.responsavelUid); f.responsavelUid = u?.id || ''; f.responsavelNome = u?.nome || ''; }
+      if (!l.id) { f.criadoPor = app.profile.nome; f.criadoUid = app.user.uid; }
+      f.pavimento = (f.pavimento || '').toUpperCase(); f.processo = (f.processo || '').toUpperCase();
       await app.db.set(app.invPath(`locais/${id}`), { ...f, centroId: centro.id, centroNome: centro.nome, status: l.status || 'aberto', atualizadoEm: nowISO() });
       await getLocais(app, null, true);
       toast('Local salvo.');
@@ -84,34 +99,61 @@ async function listLocais(view, app, centro, alive) {
   view.innerHTML = `
   <div class="crumbs"><a href="#/coleta">Centros de custo</a> › <b>${esc(centro.nome)}</b></div>
   <p class="lead">Escolha o local dentro do centro de custo.</p>
-  ${app.isGerente() ? '<div class="row-actions left"><button class="btn primary" id="novoL">+ Novo local</button><button class="btn" id="editC">Editar centro</button></div>' : ''}
-  <div class="tiles">${locais.map((l, i) => `<a class="tile ${l.status === 'fechado' ? 'closed' : ''}" href="#/coleta/${encodeURIComponent(centro.id)}/${encodeURIComponent(l.id)}">
-      <div class="tile-t">${esc(l.nome)}</div><div class="tile-s">${esc(l.responsavel || '')}</div>
-      <div class="tile-f"><b>${fmtNum(counts[i])}</b> ativos ${locBadge(l.status)}</div></a>`).join('')
-    || '<div class="empty">Nenhum local cadastrado neste centro de custo.' + (app.isGerente() ? '' : ' Fale com a coordenação.') + '</div>'}</div>`;
-  const n = $('#novoL');
-  if (n) {
-    n.onclick = async () => { if (await localForm(app, centro)) listLocais(view, app, centro, alive); };
-    $('#editC').onclick = async () => { if (await centroForm(app, centro)) app.go('coleta'); };
-  }
+  <div class="row-actions left"><button class="btn primary" id="novoL">${icon('plus', 16)} Novo local</button>${app.isGerente() ? `<button class="btn" id="atrib" ${locais.length ? '' : 'disabled'}>${icon('equipe', 16)} Atribuir locais</button><button class="btn" id="editC">Editar centro</button>` : ''}</div>
+  <div class="tiles">${locais.map((l, i) => `<a class="tile ${l.status === 'fechado' ? 'closed' : ''} ${l.responsavelUid === app.user.uid ? 'minha' : ''}" href="#/coleta/${encodeURIComponent(centro.id)}/${encodeURIComponent(l.id)}">
+      <div class="tile-t">${esc(l.nome)}</div><div class="tile-s">${esc([l.pavimento, l.processo, l.responsavel].filter(Boolean).join(' · '))}</div>
+      ${app.isGerente() ? `<button class="tile-edit" data-el="${esc(l.id)}" title="Editar local">${icon('edit', 15)}</button>` : ''}${l.responsavelNome ? `<div class="resp">${l.responsavelUid === app.user.uid ? 'Sua área' : 'Responsável: ' + esc(l.responsavelNome)}</div>` : ''}<div class="tile-f"><b>${fmtNum(counts[i])}</b> ativos ${locBadge(l.status)}</div></a>`).join('')
+    || '<div class="empty">Nenhum local cadastrado neste centro de custo. Use "Novo local" para cadastrar onde você está.</div>'}</div>`;
+  const re = () => listLocais(view, app, centro, alive);
+  $('#novoL').onclick = async () => { if (await localForm(app, centro)) re(); };
+  if (!app.isGerente()) return;
+  $('#editC').onclick = async () => { if (await centroForm(app, centro)) app.go('coleta'); };
+  $$('[data-el]', view).forEach((b) => (b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); if (await localForm(app, centro, locais.find((l) => l.id === b.dataset.el))) re(); }));
+  $('#atrib').onclick = async () => {
+    const tecs = await tecnicosAtivos(app);
+    const opts = (sel) => `<option value="">Ninguém</option>${tecs.map((u) => `<option value="${esc(u.id)}" ${sel === u.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}`;
+    const ok = await modal(`Atribuir locais de ${esc(centro.nome)}`, `<p class="muted">Escolha o técnico responsável por cada local. Ele vê o local destacado como "Sua área" na coleta.</p>
+      <div class="atrib-all"><span>Todos os locais para</span><select id="aall">${opts('')}</select><button type="button" class="btn sm" id="aok">Aplicar a todos</button></div>
+      <div class="table-wrap"><table class="tbl compact"><thead><tr><th>Local</th><th>Ativos</th><th>Técnico responsável</th></tr></thead><tbody>
+      ${locais.map((l, i) => `<tr><td><b>${esc(l.nome)}</b>${l.pavimento ? `<br><span class="muted small">${esc(l.pavimento)}</span>` : ''}</td><td>${fmtNum(counts[i])}</td><td><select class="ar" data-id="${esc(l.id)}">${opts(l.responsavelUid)}</select></td></tr>`).join('')}
+      </tbody></table></div>`, {
+      wide: true,
+      actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', cls: 'primary', onClick: async (w) => {
+        let n = 0;
+        for (const s of $$('.ar', w)) {
+          const l = locais.find((x) => x.id === s.dataset.id), u = tecs.find((x) => x.id === s.value);
+          if ((l.responsavelUid || '') === (u?.id || '')) continue;
+          await app.db.set(app.invPath(`locais/${l.id}`), { responsavelUid: u?.id || '', responsavelNome: u?.nome || '' }); n++;
+        }
+        await getLocais(app, null, true);
+        toast(n ? `${n} local(is) atribuído(s).` : 'Nada mudou.'); return true;
+      } }],
+      onOpen: (w) => ($('#aok', w).onclick = () => $$('.ar', w).forEach((s) => (s.value = $('#aall', w).value))),
+    });
+    if (ok) re();
+  };
 }
 
 async function localView(view, app, centro, local, alive) {
   const ativos = (await app.db.list(app.invPath('ativos'), { where: [['localId', '==', local.id]] }))
     .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
   if (!alive()) return;
+  const inv = await getInventario(app);
+  const exclLocal = (await getExcluidos(app).catch(() => [])).filter((x) => !x.centroId || (x.centroId === centro.id && (!x.localId || x.localId === local.id)));
+  const finalizado = stInv(inv) === 'finalizado';
   const fechado = local.status === 'fechado';
-  const pode = !fechado || app.isGerente();
+  const pode = !finalizado && (!fechado || app.isGerente());
   view.innerHTML = `
   <div class="crumbs"><a href="#/coleta">Centros</a> › <a href="#/coleta/${encodeURIComponent(centro.id)}">${esc(centro.nome)}</a> › <b>${esc(local.nome)}</b></div>
   <div class="local-head">
     <div><div class="lh-t">${esc(local.nome)} ${locBadge(local.status)}</div><div class="muted">${fmtNum(ativos.length)} ativos coletados neste local</div></div>
     <div class="row-actions">
-      ${pode ? '<button class="btn primary big" id="novo">+ Novo ativo</button>' : ''}
-      ${fechado ? (app.isGerente() ? '<button class="btn" id="reabrir">Reabrir local</button>' : '') : '<button class="btn" id="fechar">Fechar local</button>'}
+      ${pode ? `<button class="btn primary big" id="novo">${icon('plus', 18)} Novo ativo</button>` : ''}
+      ${finalizado ? '' : fechado ? (app.isGerente() ? '<button class="btn" id="reabrir">Reabrir local</button>' : '') : '<button class="btn" id="fechar">Fechar local</button>'}
     </div>
   </div>
-  ${fechado && !app.isGerente() ? '<div class="note">Este local foi fechado. Para incluir ou alterar ativos, peça à coordenação para reabrir.</div>' : ''}
+  ${exclLocal.length ? `<a class="note naoinv" href="#/naoinventariar/${encodeURIComponent(centro.id)}">${icon('ban', 18)} <span><b>Não inventariar aqui:</b> ${exclLocal.slice(0, 4).map((x) => esc(x.nome)).join(', ')}${exclLocal.length > 4 ? ` e mais ${exclLocal.length - 4}` : ''}. Toque para ver as fotos.</span></a>` : ''}
+  ${finalizado ? '<div class="note warn">Este inventário está finalizado: novas coletas e alterações estão bloqueadas.</div>' : fechado && !app.isGerente() ? '<div class="note">Este local foi fechado. Para incluir ou alterar ativos, peça à coordenação para reabrir.</div>' : ''}
   <div class="list">${ativos.map((a) => `
     <div class="li" data-p="${esc(a.plaqueta)}">
       <div class="li-main"><div class="li-t"><b>${esc(a.plaqueta)}</b> · ${esc(a.nome)} ${a.principal ? `<span class="badge info">sub-item de ${esc(a.principal)}</span>` : ''}</div>

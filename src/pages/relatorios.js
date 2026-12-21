@@ -1,4 +1,4 @@
-import { $, esc, toast, download, fmtDate, fmtDay, docId, STATUS, ESTADOS } from '../util.js';
+import { $, esc, toast, modal, download, fmtDate, fmtDay, docId, STATUS, ESTADOS } from '../util.js';
 import { listAll, getCentros, getLocais, getInventario } from '../services.js';
 
 const REPORTS = [
@@ -6,13 +6,14 @@ const REPORTS = [
   { id: 'conc', t: 'Relatório de conciliação', d: 'Conciliados, sobra física e sobra contábil, em abas separadas.', f: 'XLSX' },
   { id: 'ficha', t: 'Ficha do ativo', d: 'Ficha com foto de cada ativo de um centro de custo ou local.', f: 'PDF' },
   { id: 'faixa', t: 'Faixa de etiquetas', d: 'Plaquetas usadas e não usadas dentro da faixa do inventário.', f: 'XLSX' },
-  { id: 'prod', t: 'Produtividade', d: 'Ativos coletados por técnico e por dia.', f: 'XLSX' },
+  { id: 'prod', t: 'Produtividade da equipe', d: 'Itens por hora de cada técnico pela jornada real em campo (primeiro ao último lançamento do dia, descontando pausas acima de 60 min), e tabela técnico × dia.', f: 'Tela + XLSX' },
 ];
 
 export async function pageRelatorios(view, app) {
   const centros = await getCentros(app);
   const locais = await getLocais(app);
-  view.innerHTML = `<div class="reports">${REPORTS.map((r) => `
+  const lista = REPORTS.filter((r) => app.profile.perfil !== 'cliente' || !['prod', 'faixa'].includes(r.id)); // o cliente não vê a equipe
+  view.innerHTML = `<div class="reports">${lista.map((r) => `
     <div class="card rep"><div><h3>${r.t}</h3><p class="muted">${r.d}</p>
       ${r.id === 'ficha' ? `<div class="g2"><select id="rc"><option value="">Centro de custo…</option>${centros.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select><select id="rl"><option value="">Todos os locais</option></select></div>` : ''}</div>
       <div class="rep-f"><span class="badge">${r.f}</span><button class="btn primary" data-r="${r.id}">Gerar</button></div></div>`).join('')}</div>`;
@@ -28,9 +29,9 @@ const slug = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const fname = (app, s, ext) => `${s}_${slug(app.ctx.inventarioNome)}_${new Date().toLocaleDateString('sv-SE')}.${ext}`;
 const estado = (k) => { const e = ESTADOS.find((x) => x[0] === k); return e ? `${e[0]} — ${e[1]}` : k || ''; };
 const ativoRow = (a) => ({
-  'Plaqueta': a.plaqueta, 'Nº antigo': a.numAntigo || '', 'Nome': a.nome, 'Detalhe': a.detalhe || '', 'Marca': a.marca || '', 'Modelo': a.modelo || '',
-  'Nº de série': a.serie || '', 'TAG': a.tag || '', 'Dimensão/capacidade': a.dimensao || '', 'Classe': a.classe || '', 'Estado de conservação': estado(a.estado),
-  'Status': STATUS[a.status] || '', 'Tipo': a.tipo || '', 'Atributos': Object.entries(a.atributos || {}).map(([k, v]) => `${k}: ${v}`).join('; '), 'Valor contábil': a.valorContabil ?? '', 'Ativo principal': a.principal || '', 'Centro de custo': a.centroNome || '', 'Local': a.localNome || '',
+  'Plaqueta': a.plaqueta, 'Nº antigo': a.numAntigo || '', 'Descrição simples': a.nome, 'Descrição completa': a.detalhe || '', 'Marca': a.marca || '', 'Modelo': a.modelo || '',
+  'Nº de série': a.serie || '', 'TAG': a.tag || '', 'Dimensão/capacidade': a.dimensao || '', 'Conta contábil / classe': a.classe || '', 'Estado de conservação': estado(a.estado), 'Idade aparente': a.idadeAparente ?? '', 'Quantidade': a.quantidade || 1,
+  'Status': STATUS[a.status] || '', 'Tipo': a.tipo || '', 'Atributos': Object.entries(a.atributos || {}).map(([k, v]) => `${k}: ${v}`).join('; '), 'Valor contábil': a.valorContabil ?? '', 'Ativo principal': a.principal || '', 'Centro de custo': a.centroNome || '', 'Local': a.localNome || '', 'Pavimento': a.pavimento || '', 'Processo': a.processo || '', 'Situação': ({ transferencia: 'Em transferência', transferido: 'Transferido', baixado: 'Baixado' })[a.situacao] || 'Ativo', 'Nível de conciliação': a.baseId ? a.nivel || '' : '',
   'Latitude': a.lat ?? '', 'Longitude': a.lng ?? '', 'Observação': a.obs || '', 'Coletado por': a.criadoPorNome || '', 'Data da coleta': fmtDate(a.criadoEm),
 });
 
@@ -87,10 +88,38 @@ const GEN = {
     await xlsx(app, fname(app, 'faixa_etiquetas', 'xlsx'), [['Faixa', rows], ['Fora da faixa', fora]]);
   },
   async prod(app) {
-    const stats = await app.db.list(app.invPath('stats'));
-    const u = stats.filter((s) => s.tipo === 'usuario').sort((a, b) => b.total - a.total).map((s) => ({ Técnico: s.nome, 'Ativos coletados': s.total }));
-    const d = stats.filter((s) => s.tipo === 'dia').sort((a, b) => a.dia.localeCompare(b.dia)).map((s) => ({ Dia: fmtDay(s.dia), 'Ativos coletados': s.total }));
-    await xlsx(app, fname(app, 'produtividade', 'xlsx'), [['Por técnico', u], ['Por dia', d]]);
+    const ativos = await listAll(app, 'ativos');
+    const inv = await getInventario(app);
+    const tz = inv.fuso || 'America/Sao_Paulo';
+    const dia = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: tz });
+    const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+    const m = new Map(); // usuario|dia -> datas
+    for (const a of ativos) { if (!a.criadoEm) continue; const k = `${a.criadoPorNome || '—'}|${dia(a.criadoEm)}`; m.set(k, [...(m.get(k) || []), a.criadoEm]); }
+    const linhas = [...m].map(([k, ts]) => {
+      const [u, d] = k.split('|'); ts.sort();
+      let jorn = 0; for (let i = 1; i < ts.length; i++) { const g = (new Date(ts[i]) - new Date(ts[i - 1])) / 60000; if (g <= 60) jorn += g; }
+      return { u, d, n: ts.length, ini: hora(ts[0]), fim: hora(ts[ts.length - 1]), jorn };
+    }).sort((a, b) => a.u.localeCompare(b.u) || a.d.localeCompare(b.d));
+    const users = [...new Set(linhas.map((l) => l.u))];
+    const resumo = users.map((u) => {
+      const ls = linhas.filter((l) => l.u === u), validas = ls.filter((l) => l.jorn >= 60);
+      const itens = validas.reduce((s, l) => s + l.n, 0), min = validas.reduce((s, l) => s + l.jorn, 0);
+      return { u, total: ls.reduce((s, l) => s + l.n, 0), dias: ls.length, ih: min ? itens / (min / 60) : null };
+    }).sort((a, b) => b.total - a.total);
+    const dias = [...new Set(linhas.map((l) => l.d))].sort();
+    const fmtH = (min) => `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}`;
+    const ok = await modal('Produtividade da equipe', `
+      <p class="muted small">Itens por hora consideram só os dias com pelo menos 60 minutos de jornada. Horários no fuso do inventário.</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Técnico</th><th>Ativos</th><th>Dias</th><th>Itens/hora</th></tr></thead><tbody>
+      ${resumo.map((r) => `<tr><td><b>${esc(r.u)}</b></td><td>${r.total}</td><td>${r.dias}</td><td>${r.ih ? r.ih.toFixed(1).replace('.', ',') : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Sem coletas.</td></tr>'}</tbody></table></div>
+      ${dias.length ? `<h4>Técnico × dia</h4><div class="table-wrap"><table class="tbl"><thead><tr><th>Técnico</th>${dias.map((d) => `<th>${fmtDay(d).slice(0, 5)}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+      ${users.map((u) => `<tr><td><b>${esc(u)}</b></td>${dias.map((d) => { const l = linhas.find((x) => x.u === u && x.d === d); return `<td title="${l ? `${l.ini}–${l.fim} · jornada ${fmtH(l.jorn)}` : ''}">${l ? l.n : '—'}</td>`; }).join('')}<td><b>${linhas.filter((l) => l.u === u).reduce((s, l) => s + l.n, 0)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}`,
+      { wide: true, actions: [{ label: 'Fechar', value: false }, { label: 'Baixar Excel', cls: 'primary', value: true }] });
+    if (!ok) return;
+    await xlsx(app, fname(app, 'produtividade', 'xlsx'), [
+      ['Resumo', resumo.map((r) => ({ Técnico: r.u, 'Ativos coletados': r.total, 'Dias em campo': r.dias, 'Itens por hora': r.ih ? Math.round(r.ih * 10) / 10 : '' }))],
+      ['Por dia', linhas.map((l) => ({ Técnico: l.u, Dia: fmtDay(l.d), Ativos: l.n, 'Primeiro lançamento': l.ini, 'Último lançamento': l.fim, 'Jornada (h)': Math.round((l.jorn / 60) * 100) / 100, 'Itens por hora': l.jorn >= 60 ? Math.round((l.n / (l.jorn / 60)) * 10) / 10 : '' }))],
+    ]);
   },
   async ficha(app) {
     const cId = $('#rc').value, lId = $('#rl').value;

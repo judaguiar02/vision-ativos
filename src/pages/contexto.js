@@ -1,16 +1,19 @@
 import { $, esc, toast } from '../util.js';
 import { clearCache } from '../services.js';
+import { ST_INV, stInv } from './visao.js';
 
 export async function pageContexto(view, app) {
   const cli = app.profile.perfil === 'cliente';
   const w = cli ? { where: [['clienteId', '==', app.profile.clienteId || '-']] } : {};
   const [clientes, projetos, inventarios] = await Promise.all([
-    cli ? app.db.get(`clientes/${app.profile.clienteId}`).then((c) => (c ? [c] : [])) : app.db.list('clientes'),
+    cli ? app.db.get(`clientes/${app.profile.clienteId}`).then((c) => (c ? [c] : []))
+      : app.db.list('clientes').then((cs) => (app.profile.perfil === 'tecnico' && (app.profile.clientes || []).length ? cs.filter((c) => app.profile.clientes.includes(c.id)) : cs)),
     app.db.list('projetos', w), app.db.list('inventarios', w),
   ]);
   const byName = (a, b) => (a.nome || '').localeCompare(b.nome || '');
   clientes.sort(byName); projetos.sort(byName); inventarios.sort(byName);
-  const invs = app.isGerente() ? inventarios : inventarios.filter((i) => i.status !== 'encerrado');
+  const tec = app.profile.perfil === 'tecnico';
+  const invs = !tec ? inventarios : inventarios.filter((i) => stInv(i) !== 'finalizado' && (!(i.operadores || []).length || i.operadores.includes(app.user.uid)));
   const sel = { c: app.ctx.clienteId || (cli ? app.profile.clienteId : ''), p: app.ctx.projetoId || '', i: app.ctx.inventarioId || '' };
 
   function render() {
@@ -27,7 +30,7 @@ export async function pageContexto(view, app) {
       <div class="step ${sel.p ? 'done' : sel.c ? 'on' : ''}"><div class="step-n">2</div><div class="step-b"><label>Projeto
         <select id="sp" ${sel.c ? '' : 'disabled'}><option value="">${sel.c ? 'Escolha um projeto…' : 'Selecione um cliente primeiro'}</option>${ps.map((p) => `<option value="${p.id}" ${p.id === sel.p ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label></div></div>
       <div class="step ${sel.i ? 'done' : sel.p ? 'on' : ''}"><div class="step-n">3</div><div class="step-b"><label>Inventário
-        <select id="si" ${sel.p ? '' : 'disabled'}><option value="">${sel.p ? 'Escolha um inventário…' : 'Selecione um projeto primeiro'}</option>${is.map((i) => `<option value="${i.id}" ${i.id === sel.i ? 'selected' : ''}>${esc(i.nome)}${i.status === 'encerrado' ? ' (encerrado)' : ''}</option>`).join('')}</select></label></div></div>
+        <select id="si" ${sel.p ? '' : 'disabled'}><option value="">${sel.p ? 'Escolha um inventário…' : 'Selecione um projeto primeiro'}</option>${is.map((i) => `<option value="${i.id}" ${i.id === sel.i ? 'selected' : ''}>${esc(i.nome)}${i.unidade ? ' · ' + esc(i.unidade) : ''} (${ST_INV[stInv(i)]})</option>`).join('')}</select></label></div></div>
       <div class="row-actions"><button class="btn" id="reset">Limpar seleção</button><button class="btn primary" id="ok" ${sel.i ? '' : 'disabled'}>Confirmar seleção</button></div>
     </div>`;
     $('#sc').onchange = (e) => { sel.c = e.target.value; sel.p = ''; sel.i = ''; render(); };

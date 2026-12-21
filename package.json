@@ -19,7 +19,11 @@
     "xlsx": "^0.18.5"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/montserrat": "^5.3.1",
     "jsbarcode": "^3.12.3",
+    "jszip": "^3.10.2",
+    "lucide-static": "^1.94.0",
     "qrcode": "^1.5.4"
   }
 }

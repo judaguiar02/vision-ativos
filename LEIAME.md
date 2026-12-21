@@ -6,17 +6,20 @@ Sistema próprio da Vision Core para inventário de ativos imobilizados: portal 
 
 | Módulo | Quem usa | Funções |
 |---|---|---|
-| Selecionar inventário | Todos | Cliente → projeto → inventário (o cliente vê só os próprios) |
-| Coleta | Técnico e gestor | Centro de custo → local → cadastro do ativo com foto do bem e foto da plaqueta, tipo do ativo com campos próprios, leitura de código de barras/QR, GPS, sub-item, replicar, "salvar e próximo", fechar local; aviso de plaqueta fora da faixa |
-| Base inventariada | Todos (cliente só consulta) | Lista paginada com filtros, busca por plaqueta ou nº antigo, detalhes com fotos, atributos, valor contábil e histórico de alterações |
-| Painel | Todos | Coletados, conciliados, sobra física e contábil, valores em R$ (base, conciliado, não localizado), progresso, produtividade |
-| Aprovações | Gestor e cliente | Gestor envia cada centro de custo para aprovação; o cliente aprova ou reprova com observação; o gestor pode registrar uma aprovação feita fora do sistema |
-| Conciliação | Gestor | Conciliação automática pelo nº antigo e manual; desfazer |
-| Importação | Gestor | Base do cliente (registro contábil) e centros/locais por planilha, com modelos para baixar |
-| Relatórios | Gestor e cliente | Relação de itens, conciliação, faixa de etiquetas, produtividade (Excel) e ficha do ativo com as duas fotos (PDF) |
-| Etiquetas | Gestor | PDF de etiquetas com código de barras ou QR code, no tamanho do rolo, para impressora térmica |
-| Cadastros | Gestor | Clientes, projetos, inventários (período, faixa de plaquetas, quantidade esperada, fotos obrigatórias), centros e locais, faixas de plaquetas por técnico, tipos de ativo |
-| Usuários e acessos | Gestor | Códigos de acesso de uso único para técnicos, gestores e clientes; perfil; desativar acesso |
+| Visão geral | Gestor e cliente | Todos os inventários com situação, período e contagens (hoje, novos, conciliados, total), agrupados por grupo de clientes |
+| Selecionar inventário | Todos | Cliente → projeto → inventário (o técnico vê só os inventários em que foi escalado; o cliente, só os dele) |
+| Painel | Todos | Coletados hoje, conciliados, sobra física e contábil, valores em R$, progresso, produtividade |
+| Coleta | Técnico e gestor | Centro de custo → local (com pavimento e processo) → ficha do ativo: descrição simples e completa, marca → modelo, série, TAG, dimensão, conta, estado A–H, idade aparente, quantidade, tipo com campos próprios, foto do bem e da plaqueta, GPS; sub-item, replicar, "salvar e próximo", fechar local; aviso de faixa |
+| Base inventariada | Todos (cliente só consulta) | Filtros por centro, local, conciliação e situação; ficha com fotos, mapa, histórico; situação (ativo, em transferência, transferido, baixado); exportar fotos (ZIP); possíveis duplicados; resumo por conta; lixeira com restauração |
+| Aprovações | Gestor e cliente | Envio de cada centro de custo para o cliente aprovar ou reprovar |
+| Conciliação | Gestor | Motor em 8 níveis (patrimônio, TAG, série, descrição + modelo/marca/dimensão/capacidade, descrição parecida), sugestões para aprovar, lotes desfazíveis, pendências e conciliação manual, aderência por quantidade, valor de aquisição e valor residual, exportações em Excel e PDF (resumo executivo e relatório completo) |
+| Importação | Gestor | Base do cliente (com valor de aquisição, residual, TAG, série, marca, modelo, dimensão, capacidade) e centros/locais por planilha |
+| Relatórios | Gestor e cliente | Relação de itens, conciliação, faixa de etiquetas, ficha do ativo (PDF) e produtividade com itens por hora |
+| Etiquetas | Gestor | PDF de etiquetas com código de barras ou QR no tamanho do rolo |
+| Procedimento | Técnico e gestor | Passo a passo da coleta e orientações do inventário |
+| Gestão | Gestor | Itens que não serão inventariados (foto, quem informou, PDF para e-mail), ocorrências do projeto (PDF), áreas (responsável, situação, fechar/reabrir, lançar), itens pendentes da base (lançar pelo sistema) e em dúvida, distribuição de plaquetas em lotes (entregar, recolher sobra, transferir, travar por técnico), equipe |
+| Cadastros | Gestor | Clientes (com grupo), projetos, inventários (situação, operadores, unidade, fuso, faixa, orientações), centros e locais, tipos de ativo |
+| Usuários e acessos | Gestor | Códigos de acesso para técnicos, gestores e clientes; perfil; desativar acesso |
 
 ## Testar antes de publicar (modo demonstração)
 

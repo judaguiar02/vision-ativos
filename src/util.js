@@ -4,7 +4,7 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const inc = (n = 1) => ({ __inc: n });
 export const nowISO = () => new Date().toISOString();
-export const today = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD local
+export const today = (tz) => { try { return new Date().toLocaleDateString('sv-SE', tz ? { timeZone: tz } : undefined); } catch { return new Date().toLocaleDateString('sv-SE'); } }; // AAAA-MM-DD
 export const docId = (v) => String(v ?? '').trim().toUpperCase().replace(/[\/\s#?%]+/g, '-').replace(/^\.+$/, '_');
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 export const fmtDay = (d) => (d ? d.split('-').reverse().join('/') : '—');
@@ -50,7 +50,7 @@ export function modal(title, bodyHtml, { actions = [], wide = false, onOpen } = 
         b.disabled = true;
         try { const r = await a.onClick(wrap); if (r !== false) close(r === undefined ? true : r); }
         finally { b.disabled = false; }
-      } else close(a.value ?? true);
+      } else close('value' in a ? a.value : true);
     });
     onOpen && onOpen(wrap, close);
   });
@@ -92,7 +92,7 @@ export function getPosition(timeout = 8000) {
 
 export function authError(e) {
   const c = e?.code || '';
-  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'E-mail ou senha inválidos.';
+  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'Usuário ou senha inválidos.';
   if (c.includes('email-already-in-use')) return 'Este e-mail já tem cadastro. Use a opção Entrar.';
   if (c.includes('weak-password')) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (c.includes('invalid-email')) return 'E-mail inválido.';

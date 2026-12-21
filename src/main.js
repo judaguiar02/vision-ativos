@@ -14,6 +14,11 @@ import { pageCadastros } from './pages/cadastros.js';
 import { pageUsuarios } from './pages/usuarios.js';
 import { pageAprovacoes } from './pages/aprovacoes.js';
 import { pageEtiquetas } from './pages/etiquetas.js';
+import { pageVisao } from './pages/visao.js';
+import { pageGestao } from './pages/gestao.js';
+import { pageNaoInventariar } from './pages/registros.js';
+import { pageProcedimento } from './pages/procedimento.js';
+import { icon } from './icons.js';
 
 const useFirebase = !!(firebaseConfig && firebaseConfig.apiKey);
 
@@ -32,20 +37,25 @@ function loadCtx() { try { return JSON.parse(localStorage.getItem('vc-ctx')) || 
 
 const G = ['gerente'], GT = ['gerente', 'tecnico'], GC = ['gerente', 'cliente'];
 const ROUTES = {
-  painel: { label: 'Painel', icon: '▦', page: pagePainel, ctx: true },
-  coleta: { label: 'Coleta', icon: '⊕', page: pageColeta, ctx: true, roles: GT },
-  ativos: { label: 'Base inventariada', icon: '☰', page: pageAtivos, ctx: true },
-  aprovacoes: { label: 'Aprovações', icon: '✔', page: pageAprovacoes, ctx: true, roles: GC },
-  conciliacao: { label: 'Conciliação', icon: '⇄', page: pageConciliacao, ctx: true, roles: G },
-  importar: { label: 'Importação', icon: '⇪', page: pageImportar, ctx: true, roles: G },
-  relatorios: { label: 'Relatórios', icon: '⎙', page: pageRelatorios, ctx: true, roles: GC },
-  etiquetas: { label: 'Etiquetas', icon: '▥', page: pageEtiquetas, ctx: true, roles: G },
-  contexto: { label: 'Selecionar inventário', icon: '◎', page: pageContexto },
-  cadastros: { label: 'Cadastros', icon: '⚙', page: pageCadastros, roles: G },
-  usuarios: { label: 'Usuários e acessos', icon: '👥', page: pageUsuarios, roles: G },
+  visao: { label: 'Visão geral', icon: 'visao', page: pageVisao, roles: GC, sub: 'Todos os inventários' },
+  painel: { label: 'Painel', icon: 'painel', page: pagePainel, ctx: true },
+  gestao: { label: 'Gestão', icon: 'gestao', page: pageGestao, ctx: true, roles: G },
+  naoinventariar: { label: 'Não inventariar', icon: 'ban', page: pageNaoInventariar, ctx: true },
+  coleta: { label: 'Coleta', icon: 'coleta', page: pageColeta, ctx: true, roles: GT },
+  ativos: { label: 'Base inventariada', icon: 'ativos', page: pageAtivos, ctx: true },
+  aprovacoes: { label: 'Aprovações', icon: 'aprovacoes', page: pageAprovacoes, ctx: true, roles: GC },
+  conciliacao: { label: 'Conciliação', icon: 'conciliacao', page: pageConciliacao, ctx: true, roles: G },
+  importar: { label: 'Importação', icon: 'importar', page: pageImportar, ctx: true, roles: G },
+  relatorios: { label: 'Relatórios', icon: 'relatorios', page: pageRelatorios, ctx: true, roles: GC },
+  etiquetas: { label: 'Etiquetas', icon: 'etiquetas', page: pageEtiquetas, ctx: true, roles: G },
+  procedimento: { label: 'Procedimento', icon: 'procedimento', page: pageProcedimento, roles: GT },
+  contexto: { label: 'Selecionar inventário', icon: 'contexto', page: pageContexto },
+  cadastros: { label: 'Cadastros', icon: 'cadastros', page: pageCadastros, roles: G },
+  usuarios: { label: 'Usuários e acessos', icon: 'usuarios', page: pageUsuarios, roles: G },
 };
 const MENU = [
-  ['Inventário', ['painel', 'coleta', 'ativos', 'aprovacoes', 'conciliacao', 'importar', 'relatorios', 'etiquetas']],
+  ['Geral', ['visao']],
+  ['Inventário', ['painel', 'gestao', 'coleta', 'ativos', 'aprovacoes', 'conciliacao', 'importar', 'relatorios', 'etiquetas', 'procedimento']],
   ['Administração', ['contexto', 'cadastros', 'usuarios']],
 ];
 const can = (k) => !ROUTES[k].roles || ROUTES[k].roles.includes(app.profile?.perfil);
@@ -60,12 +70,12 @@ function renderShell() {
     return `<div class="nav-sec">${sec}</div>` + vis.map((k) => {
       const r = ROUTES[k];
       const off = r.ctx && !c.inventarioId;
-      return `<a href="#/${k}" class="nav-item ${off ? 'off' : ''}" data-route="${k}"><span class="ni">${r.icon}</span>${r.label}</a>`;
+      return `<a href="#/${k}" class="nav-item ${off ? 'off' : ''}" data-route="${k}">${icon(r.icon)}${r.label}</a>`;
     }).join('');
   }).join('');
   root.innerHTML = `
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><img src="img/logo.png" alt="Vision Core"><div class="brand-sub">Inventário de Ativos</div></div>
+    <div class="brand"><img src="img/logo-branco.png" alt="Vision Core"><div class="brand-sub">Gestão de Ativos</div></div>
     <div class="who"><div class="avatar">${esc((app.profile.nome || '?').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase())}</div>
       <div><div class="who-n">${esc(app.profile.nome)}</div><div class="who-p">${{ gerente: 'Gestor', tecnico: 'Técnico', cliente: 'Cliente' }[app.profile.perfil] || ''}</div></div></div>
     <div class="ctx-box">${c.inventarioId
@@ -77,19 +87,19 @@ function renderShell() {
     <nav>${items}</nav>
     <div class="side-foot">
       <span class="net" id="net"></span>
-      <button class="link-btn" id="logout">Sair</button>
+      <button class="link-btn" id="logout">${icon('logout', 15)}Sair</button>
     </div>
   </aside>
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">☰</button>
-      <h1 id="pageTitle"></h1>
-      <div class="top-ctx">${c.inventarioId ? esc(c.inventarioNome) : ''}</div>
-      ${app.db.mode === 'demo' ? '<span class="badge warn" title="Dados salvos só neste navegador">Modo demonstração</span>' : ''}
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">${icon('menu', 22)}</button>
+      <div><h1 id="pageTitle"></h1></div>
+      <div class="top-ctx">${c.inventarioId ? `<span class="chip-ctx">${icon('building', 14)}${esc(c.clienteNome)} · ${esc(c.inventarioNome)}</span>` : ''}
+      ${app.db.mode === 'demo' ? '<span class="badge warn" title="Dados salvos só neste navegador">Demonstração</span>' : ''}</div>
     </header>
     <section id="view" class="view"></section>
   </div>
-  <nav class="bottom-nav">${['painel', app.profile.perfil === 'cliente' ? 'aprovacoes' : 'coleta', 'ativos', 'contexto'].map((k) => `<a href="#/${k}" data-route="${k}"><span>${ROUTES[k].icon}</span>${k === 'contexto' ? 'Inventário' : ROUTES[k].label.split(' ')[0]}</a>`).join('')}</nav>`;
+  <nav class="bottom-nav">${(app.profile.perfil === 'tecnico' ? ['coleta', 'naoinventariar', 'ativos', 'contexto'] : ['painel', app.profile.perfil === 'cliente' ? 'aprovacoes' : 'coleta', 'ativos', 'contexto']).map((k) => `<a href="#/${k}" data-route="${k}">${icon(ROUTES[k].icon, 20)}${k === 'contexto' ? 'Inventário' : k === 'ativos' ? 'Ativos' : k === 'naoinventariar' ? 'Não inventariar' : ROUTES[k].label.split(' ')[0]}</a>`).join('')}</nav>`;
   $('#logout').onclick = () => app.db.logout();
   $('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
   updateNet();
@@ -98,7 +108,7 @@ function renderShell() {
 
 function updateNet() {
   const n = $('#net');
-  if (n) n.innerHTML = navigator.onLine ? '<i class="dot on"></i>Online' : '<i class="dot off"></i>Offline — dados serão enviados ao reconectar';
+  if (n) n.innerHTML = navigator.onLine ? '<i class="dot on"></i>Online' : '<i class="dot off"></i>Offline';
 }
 window.addEventListener('online', () => { updateNet(); toast('Conexão restabelecida. Sincronizando dados.'); });
 window.addEventListener('offline', () => { updateNet(); toast('Sem conexão. A coleta continua e será enviada depois.', 'warn'); });
@@ -108,7 +118,7 @@ async function route() {
   if (!app.user || !app.profile) return;
   let [key, ...rest] = (location.hash.replace(/^#\//, '') || '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const home = app.profile.perfil === 'tecnico' ? 'coleta' : 'painel';
-  let k = ROUTES[key] ? key : (app.ctx.inventarioId ? home : 'contexto');
+  let k = ROUTES[key] ? key : (app.ctx.inventarioId ? home : (app.profile.perfil === 'tecnico' ? 'contexto' : 'visao'));
   if (!can(k)) k = home;
   if (ROUTES[k].ctx && !app.ctx.inventarioId) k = 'contexto';
   if (k !== key) { rest = []; history.replaceState(null, '', '#/' + k); }
@@ -144,6 +154,11 @@ async function onUser(u) {
   }
   if (p.ativo === false) {
     root.innerHTML = `<div class="splash"><img src="img/logo.png" alt=""><p>Seu acesso está desativado. Fale com a coordenação.</p><button class="btn" id="out">Sair</button></div>`;
+    $('#out').onclick = () => app.db.logout();
+    return;
+  }
+  if (p.expiraAcessoMs && p.expiraAcessoMs < Date.now()) {
+    root.innerHTML = `<div class="splash"><img src="img/logo.png" alt=""><p>Seu acesso expirou em ${new Date(p.expiraAcessoMs).toLocaleDateString('pt-BR')}. Fale com a coordenação.</p><button class="btn" id="out">Sair</button></div>`;
     $('#out').onclick = () => app.db.logout();
     return;
   }
