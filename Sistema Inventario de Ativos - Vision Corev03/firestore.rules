@@ -1,0 +1,128 @@
+rules_version = '2';
+// Regras de segurança — Vision Core · Inventário de Ativos
+// Perfis: gerente (gestor), tecnico, cliente (somente o próprio cliente; aprova centros de custo)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active() { return signed() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && me().ativo != false; }
+    function gestor() { return active() && me().perfil == 'gerente'; }
+    function staff() { return active() && me().perfil in ['gerente', 'tecnico']; }
+    function cliente() { return active() && me().perfil == 'cliente'; }
+    function invCliente(inv) { return get(/databases/$(database)/documents/inventarios/$(inv)).data.clienteId; }
+    function podeLerInv(inv) { return staff() || (cliente() && invCliente(inv) == me().clienteId); }
+    function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function invAberto(inv) { return get(/databases/$(database)/documents/inventarios/$(inv)).data.get('status', 'andamento') != 'finalizado'; }
+    function codigo(c) { return get(/databases/$(database)/documents/codigos/$(c)).data; }
+
+    // Marca a criação do primeiro gestor (configuração inicial)
+    match /config/bootstrap {
+      allow get: if true;
+      allow create: if signed() && !exists(/databases/$(database)/documents/config/bootstrap)
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.perfil == 'gerente';
+    }
+
+    // Códigos de acesso: qualquer pessoa consulta um código pelo número; só gestor lista e cria
+    match /codigos/{code} {
+      allow get: if true;
+      allow list, create, delete: if gestor();
+      allow update: if gestor() || (signed()
+        && resource.data.usado == false && resource.data.expiraMs > request.time.toMillis()
+        && request.resource.data.usado == true && request.resource.data.usadoPor == request.auth.uid
+        && onlyKeys(['usado', 'usadoPor', 'usadoPorNome', 'usadoEm']));
+    }
+
+    match /users/{uid} {
+      allow read: if (signed() && request.auth.uid == uid) || gestor();
+      allow create: if signed() && request.auth.uid == uid && request.resource.data.ativo == true && (
+        // primeiro gestor do sistema
+        (request.resource.data.perfil == 'gerente' && !exists(/databases/$(database)/documents/config/bootstrap)
+          && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == uid)
+        // cadastro com código de acesso (o código é marcado como usado no mesmo lote)
+        || (request.resource.data.codigo is string
+          && codigo(request.resource.data.codigo).usado == false
+          && codigo(request.resource.data.codigo).perfil == request.resource.data.perfil
+          && (request.resource.data.perfil != 'cliente' || codigo(request.resource.data.codigo).clienteId == request.resource.data.clienteId)
+          && getAfter(/databases/$(database)/documents/codigos/$(request.resource.data.codigo)).data.usadoPor == uid));
+      allow update: if gestor() || (signed() && request.auth.uid == uid && onlyKeys(['ultimoAcesso', 'nome']));
+      allow delete: if gestor();
+    }
+
+    match /clientes/{id} {
+      allow read: if staff() || (cliente() && id == me().clienteId);
+      allow write: if gestor();
+    }
+    match /projetos/{id} {
+      allow read: if staff() || (cliente() && resource.data.clienteId == me().clienteId);
+      allow write: if gestor();
+    }
+    // Catálogo aprendido (descrições, marcas → modelos, contas)
+    match /catalogo/{id} {
+      allow read: if active();
+      allow write: if staff();
+    }
+    // Tipos de ativo (campos personalizados)
+    match /modelos/{id} {
+      allow read: if active();
+      allow write: if gestor();
+    }
+
+    match /inventarios/{inv} {
+      allow read: if staff() || (cliente() && resource.data.clienteId == me().clienteId);
+      allow write: if gestor();
+
+      match /centros/{id} {
+        allow read: if podeLerInv(inv);
+        allow write: if gestor();
+        // o cliente só registra a aprovação de um centro enviado para ele
+        allow update: if cliente() && invCliente(inv) == me().clienteId && resource.data.aprovStatus == 'aguardando'
+          && request.resource.data.aprovStatus in ['aprovado', 'reprovado']
+          && onlyKeys(['aprovStatus', 'aprovObs', 'aprovPor', 'aprovEm']);
+      }
+      match /locais/{id} {
+        allow read: if podeLerInv(inv);
+        allow create, delete: if gestor();
+        allow update: if gestor() || (staff() && request.resource.data.status in ['andamento', 'fechado']
+          && onlyKeys(['status', 'fechadoPor', 'fechadoEm']));
+      }
+      match /ativos/{id} {
+        allow read: if podeLerInv(inv);
+        // técnico não grava em inventário finalizado; ninguém muda o autor original de um ativo
+        allow create: if gestor() || (staff() && invAberto(inv));
+        allow update: if (gestor() || (staff() && invAberto(inv)))
+          && (!('criadoPor' in resource.data) || request.resource.data.criadoPor == resource.data.criadoPor);
+        allow delete: if gestor() || (staff() && resource.data.criadoPor == request.auth.uid);
+      }
+      match /lixeira/{id} {
+        allow read, write: if gestor();
+        allow create: if staff();
+      }
+      match /lotes/{id} {
+        allow read: if podeLerInv(inv);
+        allow write: if gestor();
+      }
+      match /fotos/{id} {
+        allow read: if podeLerInv(inv);
+        allow write: if staff();
+      }
+      match /base/{id} {
+        allow read: if podeLerInv(inv);
+        allow create, delete: if gestor();
+        allow update: if gestor() || (staff() && onlyKeys(['encontrado', 'ativoId', 'nivel', 'loteId']));
+      }
+      match /historico/{id} {
+        allow read: if podeLerInv(inv);
+        allow create: if staff() && request.resource.data.uid == request.auth.uid;
+      }
+      match /faixas/{id} {
+        allow read: if staff();
+        allow write: if gestor();
+      }
+      match /stats/{id} {
+        allow read: if podeLerInv(inv);
+        allow write: if staff();
+      }
+    }
+  }
+}
