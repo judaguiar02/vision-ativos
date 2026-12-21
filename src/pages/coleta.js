@@ -1,5 +1,5 @@
 import { $, $$, esc, toast, modal, confirmBox, formData, fmtNum, docId, nowISO, STATUS, CARACT } from '../util.js';
-import { getCentros, getLocais, deleteAtivo, saveAtivo, nextPlaqueta } from '../services.js';
+import { getCentros, getLocais, deleteAtivo, saveAtivo, nextPlaqueta, getFaixas } from '../services.js';
 import { openAtivoForm } from '../components/ativoForm.js';
 
 const stBadge = (s) => `<span class="badge st-${s}">${STATUS[s] || s}</span>`;
@@ -21,10 +21,12 @@ export async function pageColeta(view, app, rest, alive) {
 async function listCentros(view, app, alive) {
   const centros = await getCentros(app, true);
   const locais = await getLocais(app, null, true);
+  const minhas = (await getFaixas(app, true)).filter((f) => f.uid === app.user.uid);
   if (!alive()) return;
   view.innerHTML = `
   <div class="crumbs"><b>Centros de custo</b></div>
   <p class="lead">Escolha o centro de custo onde você vai coletar.</p>
+  ${minhas.length ? `<p>Sua faixa de plaquetas: ${minhas.map((f) => `<span class="faixa-tag">${esc(f.ini)} a ${esc(f.fim)}</span>`).join(' ')}</p>` : ''}
   ${app.isGerente() ? '<div class="row-actions left"><button class="btn primary" id="novoC">+ Novo centro de custo</button></div>' : ''}
   <div class="tiles">${centros.map((c) => {
     const ls = locais.filter((l) => l.centroId === c.id);
@@ -148,7 +150,7 @@ async function localView(view, app, centro, local, alive) {
 async function replicar(app, a, done) {
   const sug = nextPlaqueta(a.plaqueta);
   const r = await modal(`Replicar ativo ${a.plaqueta}`, `<form id="rf">
-    <p class="muted">Cria cópias deste ativo (nome, detalhe, marca, modelo, dimensão, estado e foto) para bens <b>idênticos</b> no mesmo local. Nº antigo e nº de série não são copiados.</p>
+    <p class="muted">Cria cópias deste ativo (nome, detalhe, marca, modelo, dimensão, tipo, estado e foto do bem) para bens <b>idênticos</b> no mesmo local. Nº antigo e nº de série não são copiados.</p>
     <div class="g2"><label>Quantidade de cópias<input name="qtd" type="number" min="1" max="200" value="1"></label>
     <label>Primeira plaqueta<input name="ini" value="${esc(sug)}" style="text-transform:uppercase"></label></div>
     <p class="muted">As plaquetas seguintes são numeradas em sequência. Confira se correspondem às etiquetas coladas.</p>
@@ -161,8 +163,9 @@ async function replicar(app, a, done) {
       const exist = (await Promise.all(pls.map((p) => app.db.get(app.invPath(`ativos/${p}`))))).filter(Boolean).map((x) => x.plaqueta);
       if (exist.length) { $('#rerr', w).textContent = `Já cadastradas: ${exist.join(', ')}`; return false; }
       const foto = a.temFoto ? (await app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)))?.data : null;
-      const base = { ...a }; for (const k of ['id', 'plaqueta', 'numAntigo', 'serie', 'baseId', 'status', 'criadoEm', 'criadoPor', 'criadoPorNome', 'dia', 'temFoto']) delete base[k];
-      for (const p of pls) await saveAtivo(app, { ...base, plaqueta: p, numAntigo: '', serie: '', replicaDe: a.plaqueta }, null, foto);
+      const fotos = foto ? { data: foto } : null;
+      const base = { ...a }; for (const k of ['id', 'plaqueta', 'numAntigo', 'serie', 'baseId', 'valorContabil', 'conciliadoManual', 'status', 'criadoEm', 'criadoPor', 'criadoPorNome', 'dia', 'temFoto', 'temFoto2']) delete base[k];
+      for (const p of pls) await saveAtivo(app, { ...base, plaqueta: p, numAntigo: '', serie: '', replicaDe: a.plaqueta }, null, fotos);
       toast(`${qtd} cópia(s) criada(s): ${pls[0]} a ${pls[pls.length - 1]}.`);
       return true;
     } }],

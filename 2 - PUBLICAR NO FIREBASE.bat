@@ -9,9 +9,9 @@ if errorlevel 1 (
   pause
   exit /b
 )
-findstr /c:"apiKey: ''" src\config.js >nul
+findstr /c:"apiKey: \"\"" public\config.js >nul
 if not errorlevel 1 (
-  echo  Antes de publicar, a configuracao do Firebase precisa estar no arquivo src\config.js.
+  echo  Antes de publicar, a configuracao do Firebase precisa estar no arquivo public\config.js.
   echo  Veja o passo a passo no LEIAME.md ou peca ajuda ao Claude.
   pause
   exit /b

@@ -109,3 +109,10 @@ export function download(name, blob) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+
+/** Mensagem de erro amigável; quando falta um índice no Firestore, mostra o link para criá-lo. */
+export function errorHtml(e, gestor) {
+  const link = String(e?.message || '').match(/https:\/\/console\.firebase\.google\.com\S+/);
+  if (link) return `<b>O banco precisa de um índice para esta consulta (configuração feita uma única vez).</b><br><br>${gestor ? `<a class="btn primary" href="${esc(link[0])}" target="_blank" rel="noopener">Criar índice no Firebase</a><br><br>Na tela do Firebase, clique em <b>Salvar</b>, aguarde alguns minutos e recarregue esta página.` : 'Avise a coordenação.'}`;
+  return `<b>Não foi possível carregar.</b><br>${esc(authError(e))}`;
+}

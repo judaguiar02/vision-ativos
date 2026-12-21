@@ -1,8 +1,11 @@
-import { esc, fmtNum, pct, fmtDay } from '../util.js';
+import { esc, fmtNum, pct, fmtDay, fmtMoney } from '../util.js';
 import { getInventario } from '../services.js';
 
 export async function pagePainel(view, app, _r, alive) {
   const db = app.db, P = (s) => app.invPath(s);
+  const [vTot, vOk, vNao] = await Promise.all([
+    db.sum(P('base'), 'valor'), db.sum(P('base'), 'valor', { where: [['encontrado', '==', true]] }), db.sum(P('base'), 'valor', { where: [['encontrado', '==', false]] }),
+  ]);
   const [inv, total, L, I, D, base, sobraC, stats] = await Promise.all([
     getInventario(app, true),
     db.count(P('ativos')), db.count(P('ativos'), { where: [['status', '==', 'L']] }),
@@ -28,6 +31,11 @@ export async function pagePainel(view, app, _r, alive) {
     <div class="kpi ok"><div class="kpi-l">Conciliados</div><div class="kpi-v">${fmtNum(L)}</div></div>
     <div class="kpi"><div class="kpi-l">Taxa de conciliação</div><div class="kpi-v">${pct(L, base)}%</div><div class="kpi-s">conciliados ÷ base do cliente</div></div>
   </div>
+  ${vTot ? `<div class="kpis k3">
+    <div class="kpi"><div class="kpi-l">Valor contábil da base</div><div class="kpi-v sm">${fmtMoney(vTot)}</div></div>
+    <div class="kpi ok"><div class="kpi-l">Valor conciliado</div><div class="kpi-v sm">${fmtMoney(vOk)}</div><div class="kpi-s">${pct(vOk, vTot)}% do valor da base</div></div>
+    <div class="kpi bad"><div class="kpi-l">Valor não localizado</div><div class="kpi-v sm">${fmtMoney(vNao)}</div><div class="kpi-s">${pct(vNao, vTot)}% do valor da base</div></div>
+  </div>` : ''}
   <div class="grid3">
     <div class="card"><h3>Conciliados</h3><p class="muted">Ativos físicos vinculados ao registro contábil</p>${donut(L, total, '#16a34a')}</div>
     <div class="card"><h3>Sobra física</h3><p class="muted">Ativos encontrados sem registro contábil${D ? ` (inclui ${fmtNum(D)} em dúvida)` : ''}</p>${donut(I + D, total, '#d97706')}</div>

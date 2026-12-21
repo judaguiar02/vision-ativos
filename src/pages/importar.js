@@ -24,8 +24,9 @@ export async function pageImportar(view, app) {
       <div class="row-actions left"><button class="btn" data-m="estrutura">Baixar modelo</button><label class="btn primary">Importar planilha<input type="file" accept=".xlsx,.xls,.csv" data-imp="estrutura" hidden></label></div>
       <div id="r-estrutura"></div></div>
   </div>`;
-  const XLSX = await import('xlsx');
-  view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+  const loadX = () => import('xlsx');
+  view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => {
+    const XLSX = await loadX();
     const m = MODELOS[b.dataset.m];
     const ws = XLSX.utils.aoa_to_sheet([m.cols, m.ex]);
     ws['!cols'] = m.cols.map(() => ({ wch: 22 }));
@@ -37,6 +38,7 @@ export async function pageImportar(view, app) {
     const kind = inp.dataset.imp, out = $('#r-' + kind);
     out.innerHTML = '<div class="note">Lendo planilha…</div>';
     try {
+      const XLSX = await loadX();
       const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: true });
       const r = kind === 'base' ? await importBase(app, rows, out) : await importEstrutura(app, rows, out);

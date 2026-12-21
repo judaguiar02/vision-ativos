@@ -74,6 +74,7 @@ export function createDemoStore() {
     },
     async list(path, opts = {}) { return rows(path, opts); },
     async count(path, opts = {}) { return rows(path, { where: opts.where }).length; },
+    async sum(path, field, opts = {}) { return rows(path, { where: opts.where }).reduce((a, d) => a + (Number(d[field]) || 0), 0); },
     async batch(ops) {
       for (const o of ops) {
         if (o.type === 'del') delete state.docs[o.path];

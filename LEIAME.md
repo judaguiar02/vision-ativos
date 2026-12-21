@@ -6,19 +6,21 @@ Sistema próprio da Vision Core para inventário de ativos imobilizados: portal 
 
 | Módulo | Quem usa | Funções |
 |---|---|---|
-| Selecionar inventário | Todos | Cliente → projeto → inventário |
-| Coleta | Técnico e gestor | Centro de custo → local → cadastro do ativo com foto, leitura de código de barras/QR, GPS, sub-item, replicar, "salvar e próximo", fechar local |
-| Base inventariada | Técnico e gestor | Lista paginada com filtros, busca por plaqueta ou nº antigo, detalhes com foto, edição |
-| Painel | Técnico e gestor | Coletados, conciliados, sobra física, sobra contábil, progresso, produtividade por técnico e por dia |
+| Selecionar inventário | Todos | Cliente → projeto → inventário (o cliente vê só os próprios) |
+| Coleta | Técnico e gestor | Centro de custo → local → cadastro do ativo com foto do bem e foto da plaqueta, tipo do ativo com campos próprios, leitura de código de barras/QR, GPS, sub-item, replicar, "salvar e próximo", fechar local; aviso de plaqueta fora da faixa |
+| Base inventariada | Todos (cliente só consulta) | Lista paginada com filtros, busca por plaqueta ou nº antigo, detalhes com fotos, atributos, valor contábil e histórico de alterações |
+| Painel | Todos | Coletados, conciliados, sobra física e contábil, valores em R$ (base, conciliado, não localizado), progresso, produtividade |
+| Aprovações | Gestor e cliente | Gestor envia cada centro de custo para aprovação; o cliente aprova ou reprova com observação; o gestor pode registrar uma aprovação feita fora do sistema |
 | Conciliação | Gestor | Conciliação automática pelo nº antigo e manual; desfazer |
 | Importação | Gestor | Base do cliente (registro contábil) e centros/locais por planilha, com modelos para baixar |
-| Relatórios | Gestor | Relação de itens, conciliação, faixa de etiquetas, produtividade (Excel) e ficha do ativo com foto (PDF) |
-| Cadastros | Gestor | Clientes, projetos, inventários (período, faixa de plaquetas, quantidade esperada, foto obrigatória), centros e locais |
-| Usuários e acessos | Gestor | Códigos de acesso de uso único para novos técnicos, perfil gestor/técnico, desativar acesso |
+| Relatórios | Gestor e cliente | Relação de itens, conciliação, faixa de etiquetas, produtividade (Excel) e ficha do ativo com as duas fotos (PDF) |
+| Etiquetas | Gestor | PDF de etiquetas com código de barras ou QR code, no tamanho do rolo, para impressora térmica |
+| Cadastros | Gestor | Clientes, projetos, inventários (período, faixa de plaquetas, quantidade esperada, fotos obrigatórias), centros e locais, faixas de plaquetas por técnico, tipos de ativo |
+| Usuários e acessos | Gestor | Códigos de acesso de uso único para técnicos, gestores e clientes; perfil; desativar acesso |
 
 ## Testar antes de publicar (modo demonstração)
 
-Com o arquivo `src/config.js` vazio, o sistema abre em **modo demonstração**: tudo funciona, mas os dados ficam salvos só no navegador.
+Com o arquivo `public/config.js` vazio, o sistema abre em **modo demonstração**: tudo funciona, mas os dados ficam salvos só no navegador.
 
 ```
 npm install
@@ -35,7 +37,7 @@ Pré-requisito: [Node.js](https://nodejs.org) instalado no computador.
    - **Authentication** → Começar → Método de login → ativar **E-mail/senha**.
    - **Firestore Database** → Criar banco de dados → modo **produção** → local **southamerica-east1 (São Paulo)**.
    - **Configurações do projeto** (engrenagem) → Seus apps → **Web** (`</>`) → registrar o app com o nome "Inventário de Ativos" e marcar **Firebase Hosting**. Copie o bloco `firebaseConfig`.
-2. Cole os valores em `src/config.js` (apiKey, authDomain, projectId etc.).
+2. Cole os valores em `public/config.js` (apiKey, authDomain, projectId etc.).
 3. Em `.firebaserc`, troque `COLE-AQUI-O-ID-DO-PROJETO` pelo **ID do projeto** (aparece em Configurações do projeto).
 4. No terminal, dentro da pasta do sistema:
    ```
@@ -70,10 +72,17 @@ Para atualizar depois de qualquer alteração: `npm run deploy`.
 - O Spark inclui 1 GiB de banco e limites diários de leituras e gravações. Isso cobre aproximadamente **8 a 10 mil ativos com foto**.
 - Para volumes maiores (a meta de 100 mil ativos), mude o projeto para o plano **Blaze** (pago por uso) antes de passar desse volume. O sistema não precisa de alteração.
 
+## Perfis
+
+- **Gestor:** acesso a tudo.
+- **Técnico:** coleta, consulta e fecha locais. Não vê conciliação, importação, relatórios, etiquetas, cadastros nem usuários.
+- **Cliente:** entra com código gerado para o cliente dele; vê só os inventários desse cliente (painel, ativos, relatórios) e aprova os centros de custo. Não altera ativos.
+
 ## Segurança
 
 - Só entra quem tem conta ativa. Técnicos só se cadastram com código de acesso válido (uso único, com validade).
-- Técnico coleta, edita e fecha locais; não acessa conciliação, importação, relatórios, cadastros nem usuários, e não exclui ativos de outros técnicos.
+- As permissões de cada perfil são aplicadas também no banco de dados, não só nas telas.
+- Toda inclusão, edição, exclusão e conciliação fica registrada no histórico do ativo, com nome e horário.
 - As regras estão em `firestore.rules` e são publicadas junto com o sistema.
 
 ## Estrutura do projeto

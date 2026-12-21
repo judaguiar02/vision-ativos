@@ -1,6 +1,6 @@
 // Formulário de cadastro/edição de ativo (usado na coleta e na base inventariada)
 import { $, $$, esc, modal, confirmBox, toast, formData, compressImage, getPosition, ESTADOS, docId } from '../util.js';
-import { saveAtivo, findBase, getInventario, nextPlaqueta } from '../services.js';
+import { saveAtivo, findBase, getInventario, nextPlaqueta, checkFaixa, getTipos } from '../services.js';
 import { scanCode } from './scanner.js';
 
 const CLASSES = ['Móveis e utensílios', 'Equipamentos de informática', 'Máquinas e equipamentos', 'Instalações', 'Veículos', 'Ferramentas', 'Outros'];
@@ -15,10 +15,11 @@ export async function openAtivoForm(app, opts) {
   const pre = opts.preset || {};
   const v = (k) => esc(a[k] ?? pre[k] ?? '');
   const editing = !!opts.ativo;
-  let foto = null;           // nova foto (dataURL)
-  let fotoAtual = null;      // foto existente
+  const tipos = await getTipos(app);
+  let foto = null, foto2 = null; // novas fotos (dataURL): bem e plaqueta
   let pos = a.lat ? { lat: a.lat, lng: a.lng } : null;
   const fotoObrig = inv.fotoObrigatoria !== false;
+  const foto2Obrig = !!inv.fotoPlaquetaObrigatoria;
   const demo = app.db.mode === 'demo';
 
   const body = `
@@ -35,6 +36,7 @@ export async function openAtivoForm(app, opts) {
       </div>
     </fieldset>
     <fieldset><legend>Descrição</legend>
+      ${tipos.length ? `<label>Tipo do ativo<select name="tipoId" id="tipoSel"><option value="">— Geral —</option>${tipos.map((t) => `<option value="${t.id}" ${(a.tipoId || pre.tipoId) === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></label>` : ''}
       <label>Nome do ativo *<input name="nome" required value="${v('nome')}" placeholder="Ex.: ARMÁRIO" style="text-transform:uppercase"></label>
       <label>Detalhe<input name="detalhe" value="${v('detalhe')}" placeholder="Ex.: MADEIRA 2 PORTAS 1 GAVETA"></label>
       <div class="g2">
@@ -46,12 +48,17 @@ export async function openAtivoForm(app, opts) {
         <label>Classe do ativo<input name="classe" list="classes" value="${v('classe')}"><datalist id="classes">${CLASSES.map((c) => `<option value="${c}">`).join('')}</datalist></label>
       </div>
       <label>Estado de conservação *<select name="estado" required><option value="">Selecione…</option>${ESTADOS.map(([k, t]) => `<option value="${k}" ${(a.estado || pre.estado) === k ? 'selected' : ''}>${k} — ${t}</option>`).join('')}</select></label>
+ <div id="attrs"></div>
       <label>Observação<input name="obs" value="${v('obs')}"></label>
       <label class="chk"><input type="checkbox" name="duvida" ${a.duvida ? 'checked' : ''}> Marcar como dúvida (precisa de análise)</label>
     </fieldset>
-    <fieldset><legend>Foto ${fotoObrig ? '*' : ''} e localização</legend>
-      <div class="foto-box"><div class="foto-prev" id="fprev">${a.temFoto ? 'Carregando foto…' : 'Sem foto'}</div>
-        <label class="btn">📷 ${a.temFoto ? 'Trocar foto' : 'Tirar foto'}<input type="file" accept="image/*" capture="environment" id="fin" hidden></label></div>
+    <fieldset><legend>Fotos e localização</legend>
+      <div class="fotos2">
+        <div class="foto-box"><div class="foto-prev" id="fprev">${a.temFoto ? 'Carregando…' : 'Sem foto'}</div>
+          <label class="btn">📷 Foto do bem ${fotoObrig ? '*' : ''}<input type="file" accept="image/*" capture="environment" id="fin" hidden></label></div>
+        <div class="foto-box"><div class="foto-prev" id="fprev2">${a.temFoto2 ? 'Carregando…' : 'Sem foto'}</div>
+          <label class="btn">📷 Foto da plaqueta ${foto2Obrig ? '*' : ''}<input type="file" accept="image/*" capture="environment" id="fin2" hidden></label></div>
+      </div>
       <div class="gps" id="gps">${pos ? `GPS: ${pos.lat}, ${pos.lng}` : 'Obtendo localização GPS…'}</div>
     </fieldset>
     <div class="err" id="aerr"></div>
@@ -70,18 +77,28 @@ export async function openAtivoForm(app, opts) {
         if (code) { $(`[name=${b.dataset.scan}]`, w).value = code; if (b.dataset.scan === 'numAntigo') buscar(w); }
       }));
       $('#buscar', w).onclick = () => buscar(w);
-      $('#fin', w).onchange = async (e) => {
+      const pick = (inp, prev, set) => ($(inp, w).onchange = async (e) => {
         const f = e.target.files[0];
         if (!f) return;
-        foto = await compressImage(f, demo ? 480 : 1024, demo ? 0.6 : 0.72);
-        $('#fprev', w).innerHTML = `<img src="${foto}" alt="Foto do ativo">`;
-      };
-      if (a.temFoto) {
+        const d = await compressImage(f, demo ? 480 : 1024, demo ? 0.6 : 0.72);
+        set(d);
+        $(prev, w).innerHTML = `<img src="${d}" alt="Foto">`;
+      });
+      pick('#fin', '#fprev', (d) => (foto = d));
+      pick('#fin2', '#fprev2', (d) => (foto2 = d));
+      if (a.temFoto || a.temFoto2) {
         app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)).then((f) => {
-          fotoAtual = f?.data || null;
-          $('#fprev', w).innerHTML = fotoAtual ? `<img src="${fotoAtual}" alt="Foto do ativo">` : 'Foto indisponível offline';
+          if (a.temFoto && !foto) $('#fprev', w).innerHTML = f?.data ? `<img src="${f.data}" alt="Foto do bem">` : 'Indisponível offline';
+          if (a.temFoto2 && !foto2) $('#fprev2', w).innerHTML = f?.data2 ? `<img src="${f.data2}" alt="Foto da plaqueta">` : 'Indisponível offline';
         }).catch(() => {});
       }
+      const renderAttrs = () => {
+        const t = tipos.find((x) => x.id === $('#tipoSel', w)?.value);
+        const vals = { ...(a.atributos || {}) };
+        $$('[data-attr]', w).forEach((i) => (vals[i.dataset.attr] = i.value));
+        $('#attrs', w).innerHTML = t && t.campos?.length ? `<div class="attrs-box"><div class="attrs-t">Dados de ${esc(t.nome)}</div><div class="g2">${t.campos.map((c) => `<label>${esc(c.nome)}${c.obrigatorio ? ' *' : ''}<input data-attr="${esc(c.nome)}" data-req="${c.obrigatorio ? 1 : ''}" value="${esc(vals[c.nome] || '')}"></label>`).join('')}</div></div>` : '';
+      };
+      if ($('#tipoSel', w)) { $('#tipoSel', w).onchange = renderAttrs; renderAttrs(); }
       if (!pos) getPosition().then((p) => { pos = p; const g = $('#gps', w); if (g) g.textContent = p ? `GPS: ${p.lat}, ${p.lng}` : 'Localização GPS indisponível (verifique a permissão)'; });
       setTimeout(() => $(editing ? '[name=nome]' : '[name=plaqueta]', w)?.focus(), 50);
     },
@@ -106,14 +123,18 @@ export async function openAtivoForm(app, opts) {
     if (!f.plaqueta) { err.textContent = 'Informe a plaqueta.'; return false; }
     if (!f.nome) { err.textContent = 'Informe o nome do ativo.'; return false; }
     if (!f.estado) { err.textContent = 'Selecione o estado de conservação.'; return false; }
-    if (fotoObrig && !foto && !a.temFoto) { err.textContent = 'Tire a foto do ativo.'; return false; }
+    if (fotoObrig && !foto && !a.temFoto) { err.textContent = 'Tire a foto do bem.'; return false; }
+    if (foto2Obrig && !foto2 && !a.temFoto2) { err.textContent = 'Tire a foto da plaqueta.'; return false; }
+    const atributos = {};
+    let faltou = '';
+    $$('[data-attr]', w).forEach((i) => { const v = i.value.trim().toUpperCase(); if (v) atributos[i.dataset.attr] = v; else if (i.dataset.req) faltou = faltou || i.dataset.attr; });
+    if (faltou) { err.textContent = `Preencha o campo ${faltou}.`; return false; }
     const pl = docId(f.plaqueta);
-    if (inv.faixaIni && inv.faixaFim && /^\d+$/.test(pl)) {
-      const n = Number(pl);
-      if (n < Number(inv.faixaIni) || n > Number(inv.faixaFim)) {
-        if (!(await confirmBox('Plaqueta fora da faixa', `A plaqueta ${pl} está fora da faixa do inventário (${inv.faixaIni} a ${inv.faixaFim}). Gravar mesmo assim?`, 'Gravar mesmo assim'))) return false;
-      }
+    if (!editing || docId(a.plaqueta) !== pl) {
+      const avisos = await checkFaixa(app, pl);
+      if (avisos.length && !(await confirmBox('Confira a plaqueta', avisos.join(' ') + ' Gravar mesmo assim?', 'Gravar mesmo assim'))) return false;
     }
+    const tipo = tipos.find((t) => t.id === f.tipoId);
     const up = (s) => (s || '').toUpperCase();
     const data = {
       plaqueta: pl, numAntigo: up(f.numAntigo), serie: up(f.serie), tag: up(f.tag), nome: up(f.nome), detalhe: up(f.detalhe),
@@ -121,12 +142,13 @@ export async function openAtivoForm(app, opts) {
       centroId: opts.centro?.id || a.centroId, centroNome: opts.centro?.nome || a.centroNome,
       localId: opts.local?.id || a.localId, localNome: opts.local?.nome || a.localNome,
       principal: opts.principal || a.principal || null,
+      tipoId: tipo?.id || null, tipo: tipo?.nome || '', atributos,
       lat: pos?.lat ?? null, lng: pos?.lng ?? null,
     };
     try {
-      const saved = await saveAtivo(app, data, editing ? a : null, foto);
+      const saved = await saveAtivo(app, data, editing ? a : null, foto || foto2 ? { data: foto, data2: foto2 } : null);
       toast(`Ativo ${saved.plaqueta} gravado${saved.status === 'L' ? ' e conciliado com a base do cliente' : ''}.`);
-      if (mode === 'next') resultNext = { saved, next: { plaqueta: nextPlaqueta(saved.plaqueta), nome: '', estado: '' } };
+      if (mode === 'next') resultNext = { saved, next: { plaqueta: nextPlaqueta(saved.plaqueta), nome: '', estado: '', tipoId: saved.tipoId || '' } };
       return saved;
     } catch (e) { err.textContent = e.message || 'Erro ao gravar.'; return false; }
   }

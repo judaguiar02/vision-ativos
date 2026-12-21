@@ -1,15 +1,17 @@
 import { $, $$, esc, toast, modal, confirmBox, formData, nowISO, fmtDay } from '../util.js';
-import { getCentros, getLocais, clearCache } from '../services.js';
+import { getCentros, getLocais, clearCache, getFaixas, getTipos } from '../services.js';
 import { centroForm, localForm } from './coleta.js';
 
 export async function pageCadastros(view, app, rest) {
   const tab = rest[0] || 'clientes';
-  const TABS = [['clientes', 'Clientes'], ['projetos', 'Projetos'], ['inventarios', 'Inventários'], ['estrutura', 'Centros e locais']];
+  const TABS = [['clientes', 'Clientes'], ['projetos', 'Projetos'], ['inventarios', 'Inventários'], ['estrutura', 'Centros e locais'], ['faixas', 'Faixas de plaquetas'], ['tipos', 'Tipos de ativo']];
   view.innerHTML = `<div class="tabs">${TABS.map(([k, l]) => `<a class="tab ${k === tab ? 'on' : ''}" href="#/cadastros/${k}">${l}</a>`).join('')}</div><div id="tabv"></div>`;
   const v = $('#tabv');
   if (tab === 'clientes') return clientes(v, app);
   if (tab === 'projetos') return projetos(v, app);
   if (tab === 'inventarios') return inventarios(v, app);
+  if (tab === 'faixas') return faixas(v, app);
+  if (tab === 'tipos') return tipos(v, app);
   return estrutura(v, app);
 }
 
@@ -74,7 +76,8 @@ async function inventarios(v, app) {
       <div class="g3"><label>Plaqueta inicial<input name="faixaIni" inputmode="numeric" value="${esc(i.faixaIni || '')}" placeholder="000001"></label><label>Plaqueta final<input name="faixaFim" inputmode="numeric" value="${esc(i.faixaFim || '')}" placeholder="010000"></label>
       <label>Qtde. esperada<input name="esperado" type="number" min="0" value="${esc(i.esperado || '')}"></label></div>
       <div class="g2"><label>Situação<select name="status"><option value="aberto">Aberto</option><option value="encerrado" ${i.status === 'encerrado' ? 'selected' : ''}>Encerrado</option></select></label>
-      <label class="chk mt"><input type="checkbox" name="fotoObrigatoria" ${i.fotoObrigatoria === false ? '' : 'checked'}> Foto obrigatória na coleta</label></div>
+      <div><label class="chk mt"><input type="checkbox" name="fotoObrigatoria" ${i.fotoObrigatoria === false ? '' : 'checked'}> Foto do bem obrigatória</label>
+      <label class="chk"><input type="checkbox" name="fotoPlaquetaObrigatoria" ${i.fotoPlaquetaObrigatoria ? 'checked' : ''}> Foto da plaqueta obrigatória</label></div></div>
       <div class="err" id="e"></div></form>`, {
       wide: true,
       actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', cls: 'primary', onClick: async (w) => {
@@ -112,4 +115,73 @@ async function estrutura(v, app) {
     toast('Centro de custo encerrado.'); re();
   }));
   $$('[data-oc]', v).forEach((b) => (b.onclick = async () => { await app.db.set(app.invPath(`centros/${b.dataset.oc}`), { status: 'aberto' }); re(); }));
+}
+
+async function faixas(v, app) {
+  if (!app.ctx.inventarioId) { v.innerHTML = '<div class="empty">Selecione um inventário para distribuir as faixas de plaquetas.</div>'; return; }
+  const [fx, users] = await Promise.all([getFaixas(app, true), app.db.list('users')]);
+  const tecs = users.filter((u) => u.perfil !== 'cliente' && u.ativo !== false).sort(byName);
+  const P = (s) => app.invPath(s);
+  const usos = await Promise.all(fx.map((f) => app.db.count(P('ativos'), { where: [['plaqueta', '>=', f.ini], ['plaqueta', '<=', f.fim]] }).catch(() => null)));
+  v.innerHTML = `<p class="muted">Distribua a numeração das plaquetas entre os técnicos do inventário <b>${esc(app.ctx.inventarioNome)}</b>. Na coleta, o sistema avisa quando alguém usa uma plaqueta fora da própria faixa ou da faixa de outro técnico.</p>
+  <div class="row-actions left"><button class="btn primary" id="n" ${tecs.length ? '' : 'disabled'}>+ Nova faixa</button></div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Técnico</th><th>Plaqueta inicial</th><th>Plaqueta final</th><th>Quantidade</th><th>Usadas</th><th></th></tr></thead><tbody>
+  ${fx.map((f, i) => { const q = Number(f.fim) - Number(f.ini) + 1; return `<tr><td><b>${esc(f.nome)}</b></td><td class="mono">${esc(f.ini)}</td><td class="mono">${esc(f.fim)}</td><td>${q}</td><td>${usos[i] ?? '—'}${usos[i] != null ? ` <span class="muted">(${Math.round((usos[i] / q) * 100)}%)</span>` : ''}</td><td class="acts"><button class="btn sm danger" data-d="${f.id}">Remover</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhuma faixa distribuída.</td></tr>'}</tbody></table></div>`;
+  $('#n').onclick = async () => {
+    const ok = await modal('Nova faixa de plaquetas', `<form id="f"><label>Técnico *<select name="uid">${tecs.map((u) => `<option value="${u.id}">${esc(u.nome)}</option>`).join('')}</select></label>
+      <div class="g2"><label>Plaqueta inicial *<input name="ini" inputmode="numeric" placeholder="000001"></label><label>Plaqueta final *<input name="fim" inputmode="numeric" placeholder="000500"></label></div>
+      <p class="muted small">Use o mesmo número de dígitos das etiquetas, com zeros à esquerda (ex.: 000001).</p><div class="err" id="e"></div></form>`, {
+      actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', cls: 'primary', onClick: async (w) => {
+        const d = formData($('#f', w));
+        if (!/^\d+$/.test(d.ini) || !/^\d+$/.test(d.fim)) { $('#e', w).textContent = 'Informe somente números.'; return false; }
+        if (d.ini.length !== d.fim.length) { $('#e', w).textContent = 'As duas plaquetas precisam ter o mesmo número de dígitos.'; return false; }
+        if (Number(d.fim) < Number(d.ini)) { $('#e', w).textContent = 'A plaqueta final deve ser maior que a inicial.'; return false; }
+        const inv = await app.db.get(P(''));
+        if (inv?.faixaIni && inv?.faixaFim && (Number(d.ini) < Number(inv.faixaIni) || Number(d.fim) > Number(inv.faixaFim))) { $('#e', w).textContent = `A faixa precisa estar dentro da faixa do inventário (${inv.faixaIni} a ${inv.faixaFim}).`; return false; }
+        const choque = fx.find((f) => Number(d.ini) <= Number(f.fim) && Number(d.fim) >= Number(f.ini));
+        if (choque) { $('#e', w).textContent = `Essa faixa se sobrepõe à de ${choque.nome} (${choque.ini} a ${choque.fim}).`; return false; }
+        const u = tecs.find((x) => x.id === d.uid);
+        await app.db.add(P('faixas'), { uid: u.id, nome: u.nome, ini: d.ini, fim: d.fim, criadoEm: nowISO() });
+        toast('Faixa salva.'); return true;
+      } }] });
+    if (ok) faixas(v, app);
+  };
+  $$('[data-d]', v).forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Remover faixa', 'Remover esta faixa? Os ativos já cadastrados não mudam.', 'Remover', 'danger'))) return;
+    await app.db.del(P(`faixas/${b.dataset.d}`)); faixas(v, app);
+  }));
+}
+
+const TIPOS_PADRAO = [
+  { nome: 'Equipamentos de informática', campos: [{ nome: 'Processador' }, { nome: 'Memória' }, { nome: 'Armazenamento' }, { nome: 'Hostname' }, { nome: 'Sistema operacional' }] },
+  { nome: 'Veículos', campos: [{ nome: 'Placa', obrigatorio: true }, { nome: 'Chassi', obrigatorio: true }, { nome: 'Renavam' }, { nome: 'Ano/modelo' }, { nome: 'Cor' }] },
+  { nome: 'Máquinas e equipamentos', campos: [{ nome: 'Potência' }, { nome: 'Tensão' }, { nome: 'Ano de fabricação' }, { nome: 'Fabricante' }] },
+  { nome: 'Móveis e utensílios', campos: [{ nome: 'Material' }, { nome: 'Cor' }] },
+  { nome: 'Ar-condicionado', campos: [{ nome: 'Capacidade (BTUs)' }, { nome: 'Tensão' }, { nome: 'Tipo (split, janela…)' }] },
+];
+
+async function tipos(v, app) {
+  const rows = await getTipos(app, true);
+  v.innerHTML = `<p class="muted">Cada tipo de ativo pode ter campos próprios, que aparecem no formulário de coleta quando o técnico escolhe o tipo (ex.: placa e chassi para veículos). Os tipos valem para todos os inventários.</p>
+  <div class="row-actions left"><button class="btn primary" id="n">+ Novo tipo</button>${rows.length ? '' : '<button class="btn" id="pad">Criar tipos sugeridos</button>'}</div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Tipo</th><th>Campos</th><th></th></tr></thead><tbody>
+  ${rows.map((t) => `<tr><td><b>${esc(t.nome)}</b></td><td>${(t.campos || []).map((c) => `${esc(c.nome)}${c.obrigatorio ? ' *' : ''}`).join(', ') || '—'}</td><td class="acts"><button class="btn sm" data-e="${t.id}">Editar</button></td></tr>`).join('') || '<tr><td colspan="3" class="empty">Nenhum tipo cadastrado.</td></tr>'}</tbody></table></div>
+  <p class="muted small">* campo obrigatório na coleta.</p>`;
+  const form = async (t = {}) => {
+    const linhas = (t.campos || []).map((c) => c.nome + (c.obrigatorio ? ' *' : '')).join('\n');
+    const ok = await modal(t.id ? 'Editar tipo de ativo' : 'Novo tipo de ativo', `<form id="f"><label>Nome do tipo *<input name="nome" value="${esc(t.nome || '')}" placeholder="Ex.: Veículos"></label>
+      <label>Campos (um por linha; termine com * para obrigatório)<textarea name="campos" rows="7" placeholder="Placa *&#10;Chassi *&#10;Renavam">${esc(linhas)}</textarea></label><div class="err" id="e"></div></form>`, {
+      actions: [{ label: 'Cancelar', value: null }, ...(t.id ? [{ label: 'Excluir', cls: 'danger', onClick: async () => { await app.db.del(`modelos/${t.id}`); toast('Tipo excluído.'); return true; } }] : []),
+        { label: 'Salvar', cls: 'primary', onClick: async (w) => {
+          const d = formData($('#f', w));
+          if (!d.nome) { $('#e', w).textContent = 'Informe o nome do tipo.'; return false; }
+          const campos = d.campos.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => ({ nome: l.replace(/\s*\*$/, '').trim(), obrigatorio: /\*$/.test(l) }));
+          if (t.id) await app.db.set(`modelos/${t.id}`, { nome: d.nome, campos }, false); else await app.db.add('modelos', { nome: d.nome, campos });
+          toast('Tipo salvo.'); return true;
+        } }] });
+    if (ok) tipos(v, app);
+  };
+  $('#n').onclick = () => form();
+  if ($('#pad')) $('#pad').onclick = async () => { await app.db.batch(TIPOS_PADRAO.map((t, i) => ({ type: 'set', merge: false, path: `modelos/padrao${i + 1}`, data: t }))); toast('Tipos sugeridos criados.'); tipos(v, app); };
+  $$('[data-e]', v).forEach((b) => (b.onclick = () => form(rows.find((r) => r.id === b.dataset.e))));
 }

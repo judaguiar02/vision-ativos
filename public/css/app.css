@@ -199,3 +199,17 @@ textarea { resize: vertical; }
   #toasts { bottom: 76px; }
 }
 @media (max-width: 420px) { .g2 { grid-template-columns: 1fr; } }
+.fotos2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fotos2 .foto-box { flex-direction: column; align-items: stretch; }
+.fotos2 .foto-prev { width: 100%; height: 120px; }
+.det-fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.det-fotos .det-foto { height: 200px; }
+.attrs-box { background: #F8FAFC; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 0; margin-bottom: 12px; }
+.attrs-t { font-weight: 700; color: var(--navy); font-size: .82rem; margin-bottom: 8px; }
+.hist { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.hist-i { border-left: 3px solid var(--blue-l); padding: 2px 0 2px 10px; font-size: .88rem; }
+.faixa-tag { display: inline-block; background: var(--blue-l); color: var(--navy); border-radius: 6px; padding: 3px 8px; font-size: .8rem; font-weight: 600; }
+.badge.ap-aguardando { background: #FEF3C7; color: #92400E; } .badge.ap-aprovado { background: #DCFCE7; color: #166534; } .badge.ap-reprovado { background: #FEE2E2; color: #991B1B; }
+.label-prev { display: inline-block; background: #fff; border: 1px dashed #94A3B8; padding: 8px; border-radius: 6px; }
+.kpis.k3 { grid-template-columns: repeat(3, 1fr); } .kpi.bad { border-top-color: var(--err); } .kpi-v.sm { font-size: 1.35rem; }
+@media (max-width: 860px) { .kpis.k3 { grid-template-columns: 1fr; } }

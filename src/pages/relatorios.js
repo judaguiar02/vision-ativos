@@ -30,7 +30,7 @@ const estado = (k) => { const e = ESTADOS.find((x) => x[0] === k); return e ? `$
 const ativoRow = (a) => ({
   'Plaqueta': a.plaqueta, 'Nº antigo': a.numAntigo || '', 'Nome': a.nome, 'Detalhe': a.detalhe || '', 'Marca': a.marca || '', 'Modelo': a.modelo || '',
   'Nº de série': a.serie || '', 'TAG': a.tag || '', 'Dimensão/capacidade': a.dimensao || '', 'Classe': a.classe || '', 'Estado de conservação': estado(a.estado),
-  'Status': STATUS[a.status] || '', 'Ativo principal': a.principal || '', 'Centro de custo': a.centroNome || '', 'Local': a.localNome || '',
+  'Status': STATUS[a.status] || '', 'Tipo': a.tipo || '', 'Atributos': Object.entries(a.atributos || {}).map(([k, v]) => `${k}: ${v}`).join('; '), 'Valor contábil': a.valorContabil ?? '', 'Ativo principal': a.principal || '', 'Centro de custo': a.centroNome || '', 'Local': a.localNome || '',
   'Latitude': a.lat ?? '', 'Longitude': a.lng ?? '', 'Observação': a.obs || '', 'Coletado por': a.criadoPorNome || '', 'Data da coleta': fmtDate(a.criadoEm),
 });
 
@@ -113,22 +113,28 @@ const GEN = {
       const a = ativos[i];
       const top = i % 2 === 0 ? 26 : 156;
       if (i % 2 === 0) { if (i) pdf.addPage(); header(); }
-      const foto = a.temFoto ? (await app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)))?.data : null;
+      const fx = a.temFoto || a.temFoto2 ? await app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)) : null;
+      const foto = fx?.data || null, foto2 = fx?.data2 || null;
       pdf.setDrawColor(200); pdf.setLineWidth(0.2); pdf.roundedRect(14, top, 182, 124, 2, 2);
       pdf.setFillColor(...NAVY); pdf.rect(14, top, 182, 10, 'F');
       pdf.setTextColor(255); pdf.setFontSize(11); pdf.setFont(undefined, 'bold');
       pdf.text(`Plaqueta ${a.plaqueta}  ·  ${a.nome || ''}`.slice(0, 80), 18, top + 6.8);
       pdf.setFont(undefined, 'normal');
-      if (foto) { try { pdf.addImage(foto, 'JPEG', 18, top + 14, 70, 70 * 0.75, undefined, 'FAST'); } catch {} }
-      else { pdf.setTextColor(150); pdf.setFontSize(9); pdf.rect(18, top + 14, 70, 52.5); pdf.text('Sem foto', 53, top + 41, { align: 'center' }); }
+      const box = (img, y, h, txt) => {
+        if (img) { try { const p = pdf.getImageProperties(img); const s = Math.min(70 / p.width, h / p.height); pdf.addImage(img, 'JPEG', 18 + (70 - p.width * s) / 2, y, p.width * s, p.height * s, undefined, 'FAST'); return; } catch {} }
+        pdf.setDrawColor(200); pdf.rect(18, y, 70, h); pdf.setTextColor(150); pdf.setFontSize(8); pdf.text(txt, 53, y + h / 2, { align: 'center' });
+      };
+      box(foto, top + 13, 60, 'Sem foto do bem');
+      box(foto2, top + 76, 34, 'Sem foto da plaqueta');
       const fields = [['Nº antigo', a.numAntigo], ['Detalhe', a.detalhe], ['Marca', a.marca], ['Modelo', a.modelo], ['Nº de série', a.serie], ['TAG', a.tag],
         ['Dimensão', a.dimensao], ['Classe', a.classe], ['Estado', estado(a.estado)], ['Status', STATUS[a.status]], ['Centro de custo', a.centroNome], ['Local', a.localNome],
+        ...Object.entries(a.atributos || {}).slice(0, 4).map(([k, v]) => [k, v]),
         ['GPS', a.lat ? `${a.lat}, ${a.lng}` : ''], ['Coletado por', `${a.criadoPorNome || ''} · ${fmtDate(a.criadoEm)}`]];
       let y = top + 17;
       for (const [k, v] of fields) {
         pdf.setFontSize(7.5); pdf.setTextColor(110); pdf.text(k.toUpperCase(), 94, y);
         pdf.setFontSize(9.5); pdf.setTextColor(30); pdf.text(String(v || '—').slice(0, 60), 128, y);
-        y += 7.4;
+        y += fields.length > 14 ? 5.9 : 7.4;
       }
       if (a.obs) { pdf.setFontSize(8.5); pdf.setTextColor(80); pdf.text(`Obs.: ${a.obs}`.slice(0, 110), 18, top + 118); }
     }

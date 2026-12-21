@@ -1,7 +1,7 @@
 // Vision Core · Inventário de Ativos — aplicação principal
 import { firebaseConfig } from './config.js';
 import { createDemoStore } from './data-demo.js';
-import { $, $$, esc, toast, authError, nowISO, docId } from './util.js';
+import { $, $$, esc, toast, authError, nowISO, docId, errorHtml } from './util.js';
 import { pageLogin } from './pages/login.js';
 import { pagePainel } from './pages/painel.js';
 import { pageContexto } from './pages/contexto.js';
@@ -12,6 +12,8 @@ import { pageImportar } from './pages/importar.js';
 import { pageRelatorios } from './pages/relatorios.js';
 import { pageCadastros } from './pages/cadastros.js';
 import { pageUsuarios } from './pages/usuarios.js';
+import { pageAprovacoes } from './pages/aprovacoes.js';
+import { pageEtiquetas } from './pages/etiquetas.js';
 
 const useFirebase = !!(firebaseConfig && firebaseConfig.apiKey);
 
@@ -23,33 +25,37 @@ export const app = {
   isGerente() { return this.profile?.perfil === 'gerente'; },
   invPath(sub = '') { return `inventarios/${this.ctx.inventarioId}${sub ? '/' + sub : ''}`; },
   setCtx(c) { this.ctx = c; try { localStorage.setItem('vc-ctx', JSON.stringify(c)); } catch {} renderShell(); },
-  go(route) { location.hash = '#/' + route; },
+  go(r) { const h = '#/' + r; if (location.hash === h) route(); else location.hash = h; },
 };
 
 function loadCtx() { try { return JSON.parse(localStorage.getItem('vc-ctx')) || {}; } catch { return {}; } }
 
+const G = ['gerente'], GT = ['gerente', 'tecnico'], GC = ['gerente', 'cliente'];
 const ROUTES = {
   painel: { label: 'Painel', icon: '▦', page: pagePainel, ctx: true },
-  coleta: { label: 'Coleta', icon: '⊕', page: pageColeta, ctx: true },
+  coleta: { label: 'Coleta', icon: '⊕', page: pageColeta, ctx: true, roles: GT },
   ativos: { label: 'Base inventariada', icon: '☰', page: pageAtivos, ctx: true },
-  conciliacao: { label: 'Conciliação', icon: '⇄', page: pageConciliacao, ctx: true, gerente: true },
-  importar: { label: 'Importação', icon: '⇪', page: pageImportar, ctx: true, gerente: true },
-  relatorios: { label: 'Relatórios', icon: '⎙', page: pageRelatorios, ctx: true, gerente: true },
+  aprovacoes: { label: 'Aprovações', icon: '✔', page: pageAprovacoes, ctx: true, roles: GC },
+  conciliacao: { label: 'Conciliação', icon: '⇄', page: pageConciliacao, ctx: true, roles: G },
+  importar: { label: 'Importação', icon: '⇪', page: pageImportar, ctx: true, roles: G },
+  relatorios: { label: 'Relatórios', icon: '⎙', page: pageRelatorios, ctx: true, roles: GC },
+  etiquetas: { label: 'Etiquetas', icon: '▥', page: pageEtiquetas, ctx: true, roles: G },
   contexto: { label: 'Selecionar inventário', icon: '◎', page: pageContexto },
-  cadastros: { label: 'Cadastros', icon: '⚙', page: pageCadastros, gerente: true },
-  usuarios: { label: 'Usuários e acessos', icon: '👥', page: pageUsuarios, gerente: true },
+  cadastros: { label: 'Cadastros', icon: '⚙', page: pageCadastros, roles: G },
+  usuarios: { label: 'Usuários e acessos', icon: '👥', page: pageUsuarios, roles: G },
 };
 const MENU = [
-  ['Inventário', ['painel', 'coleta', 'ativos', 'conciliacao', 'importar', 'relatorios']],
+  ['Inventário', ['painel', 'coleta', 'ativos', 'aprovacoes', 'conciliacao', 'importar', 'relatorios', 'etiquetas']],
   ['Administração', ['contexto', 'cadastros', 'usuarios']],
 ];
+const can = (k) => !ROUTES[k].roles || ROUTES[k].roles.includes(app.profile?.perfil);
 
 function renderShell() {
   const root = $('#app');
   if (!app.user || !app.profile) return;
   const c = app.ctx;
   const items = MENU.map(([sec, keys]) => {
-    const vis = keys.filter((k) => !ROUTES[k].gerente || app.isGerente());
+    const vis = keys.filter(can);
     if (!vis.length) return '';
     return `<div class="nav-sec">${sec}</div>` + vis.map((k) => {
       const r = ROUTES[k];
@@ -61,7 +67,7 @@ function renderShell() {
   <aside class="sidebar" id="sidebar">
     <div class="brand"><img src="img/logo.png" alt="Vision Core"><div class="brand-sub">Inventário de Ativos</div></div>
     <div class="who"><div class="avatar">${esc((app.profile.nome || '?').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase())}</div>
-      <div><div class="who-n">${esc(app.profile.nome)}</div><div class="who-p">${app.isGerente() ? 'Gestor' : 'Técnico'}</div></div></div>
+      <div><div class="who-n">${esc(app.profile.nome)}</div><div class="who-p">${{ gerente: 'Gestor', tecnico: 'Técnico', cliente: 'Cliente' }[app.profile.perfil] || ''}</div></div></div>
     <div class="ctx-box">${c.inventarioId
       ? `<div class="ctx-l">Cliente</div><div class="ctx-v">${esc(c.clienteNome)}</div>
          <div class="ctx-l">Projeto</div><div class="ctx-v">${esc(c.projetoNome)}</div>
@@ -83,7 +89,7 @@ function renderShell() {
     </header>
     <section id="view" class="view"></section>
   </div>
-  <nav class="bottom-nav">${['painel', 'coleta', 'ativos', 'contexto'].map((k) => `<a href="#/${k}" data-route="${k}"><span>${ROUTES[k].icon}</span>${k === 'contexto' ? 'Inventário' : ROUTES[k].label.split(' ')[0]}</a>`).join('')}</nav>`;
+  <nav class="bottom-nav">${['painel', app.profile.perfil === 'cliente' ? 'aprovacoes' : 'coleta', 'ativos', 'contexto'].map((k) => `<a href="#/${k}" data-route="${k}"><span>${ROUTES[k].icon}</span>${k === 'contexto' ? 'Inventário' : ROUTES[k].label.split(' ')[0]}</a>`).join('')}</nav>`;
   $('#logout').onclick = () => app.db.logout();
   $('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
   updateNet();
@@ -100,12 +106,12 @@ window.addEventListener('offline', () => { updateNet(); toast('Sem conexão. A c
 let routeToken = 0;
 async function route() {
   if (!app.user || !app.profile) return;
-  const [key, ...rest] = (location.hash.replace(/^#\//, '') || '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-  let k = ROUTES[key] ? key : (app.ctx.inventarioId ? (app.isGerente() ? 'painel' : 'coleta') : 'contexto');
-  const r = ROUTES[k];
-  if (r.gerente && !app.isGerente()) k = 'coleta';
+  let [key, ...rest] = (location.hash.replace(/^#\//, '') || '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  const home = app.profile.perfil === 'tecnico' ? 'coleta' : 'painel';
+  let k = ROUTES[key] ? key : (app.ctx.inventarioId ? home : 'contexto');
+  if (!can(k)) k = home;
   if (ROUTES[k].ctx && !app.ctx.inventarioId) k = 'contexto';
-  if (k !== key) { history.replaceState(null, '', '#/' + k); }
+  if (k !== key) { rest = []; history.replaceState(null, '', '#/' + k); }
   $$('[data-route]').forEach((a) => a.classList.toggle('active', a.dataset.route === k));
   $('#sidebar')?.classList.remove('open');
   $('#pageTitle').textContent = ROUTES[k].label;
@@ -116,7 +122,7 @@ async function route() {
     await ROUTES[k].page(view, app, rest, () => token === routeToken);
   } catch (e) {
     console.error(e);
-    if (token === routeToken) view.innerHTML = `<div class="empty"><b>Não foi possível carregar esta tela.</b><br>${esc(authError(e))}</div>`;
+    if (token === routeToken) view.innerHTML = `<div class="empty">${errorHtml(e, app.isGerente())}</div>`;
   }
 }
 window.addEventListener('hashchange', route);
@@ -142,6 +148,7 @@ async function onUser(u) {
     return;
   }
   app.profile = p;
+  if (p.perfil === 'cliente' && app.ctx.clienteId && app.ctx.clienteId !== p.clienteId) app.ctx = {};
   app.db.set(`users/${u.uid}`, { ultimoAcesso: nowISO() }).catch(() => {});
   renderShell();
 }

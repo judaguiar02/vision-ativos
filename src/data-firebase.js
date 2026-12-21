@@ -7,7 +7,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, limit, startAfter,
-  getDocs, getCountFromServer, writeBatch, increment, serverTimestamp
+  getDocs, getCountFromServer, getAggregateFromServer, sum, writeBatch, increment, serverTimestamp
 } from 'firebase/firestore';
 
 export function createFirebaseStore(config) {
@@ -63,6 +63,10 @@ export function createFirebaseStore(config) {
     async count(path, opts = {}) {
       try { const s = await getCountFromServer(buildQuery(path, { where: opts.where })); return s.data().count; }
       catch { return (await this.list(path, { where: opts.where })).length; } // offline
+    },
+    async sum(path, field, opts = {}) {
+      try { const s = await getAggregateFromServer(buildQuery(path, { where: opts.where }), { t: sum(field) }); return s.data().t || 0; }
+      catch { return (await this.list(path, { where: opts.where })).reduce((a, d) => a + (Number(d[field]) || 0), 0); }
     },
     async batch(ops) {
       // ops: [{type:'set'|'del', path, data, merge}] — dividido em lotes de 450

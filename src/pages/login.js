@@ -49,7 +49,7 @@ export async function pageLogin(root, app) {
     btn.disabled = true;
     try {
       if (tab === 'login') { await app.db.login(f.email, f.senha); return; }
-      let perfil = 'gerente', code = null;
+      let perfil = 'gerente', code = null, clienteId = null;
       if (tab === 'code') {
         code = f.codigo.toUpperCase().replace(/\s/g, '');
         const c = await app.db.get(`codigos/${code}`);
@@ -57,8 +57,9 @@ export async function pageLogin(root, app) {
         if (c.usado) throw new Error('Este código já foi utilizado.');
         if ((c.expiraMs && c.expiraMs < Date.now()) || (!c.expiraMs && c.expiraEm && c.expiraEm < nowISO())) throw new Error('Este código expirou. Peça um novo à coordenação.');
         perfil = c.perfil || 'tecnico';
+        clienteId = c.clienteId || null;
       }
-      const profile = { nome: f.nome, email: f.email.toLowerCase(), perfil, ativo: true, codigo: code, criadoEm: nowISO() };
+      const profile = { nome: f.nome, email: f.email.toLowerCase(), perfil, ativo: true, codigo: code, clienteId, criadoEm: nowISO() };
       app.pendingProfile = profile;
       const u = await app.db.register(f.email, f.senha);
       const ops = [{ type: 'set', path: `users/${u.uid}`, data: profile, merge: false }];

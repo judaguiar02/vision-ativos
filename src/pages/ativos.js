@@ -1,5 +1,5 @@
-import { $, $$, esc, toast, modal, confirmBox, fmtDate, docId, STATUS, ESTADOS } from '../util.js';
-import { getCentros, getLocais, deleteAtivo } from '../services.js';
+import { $, $$, esc, errorHtml, toast, modal, confirmBox, fmtDate, fmtMoney, docId, STATUS, ESTADOS } from '../util.js';
+import { getCentros, getLocais, deleteAtivo, getHistorico } from '../services.js';
 import { openAtivoForm } from '../components/ativoForm.js';
 
 const PAGE = 50;
@@ -8,15 +8,17 @@ export async function pageAtivos(view, app, _r, alive) {
   const centros = await getCentros(app);
   const locais = await getLocais(app);
   if (!alive()) return;
-  const st = { centro: '', local: '', status: '', busca: '', meus: false, cursors: [null], page: 0, rows: [] };
+  const st = { centro: app.filtroCentro || '', local: '', status: '', busca: '', meus: false, cursors: [null], page: 0, rows: [] };
+  app.filtroCentro = null;
+  const staff = app.profile.perfil !== 'cliente';
 
   view.innerHTML = `
   <div class="filters">
     <input id="fb" placeholder="Buscar plaqueta ou nº antigo" style="text-transform:uppercase">
-    <select id="fc"><option value="">Todos os centros</option>${centros.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
+    <select id="fc"><option value="">Todos os centros</option>${centros.map((c) => `<option value="${c.id}" ${c.id === st.centro ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>
     <select id="fl"><option value="">Todos os locais</option></select>
     <select id="fs"><option value="">Todos os status</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-    <label class="chk"><input type="checkbox" id="fm"> Só os meus</label>
+    ${staff ? '<label class="chk"><input type="checkbox" id="fm"> Só os meus</label>' : ''}
   </div>
   <div class="table-wrap"><table class="tbl"><thead><tr><th>Plaqueta</th><th>Nome</th><th class="hide-m">Detalhe</th><th class="hide-m">Nº antigo</th><th class="hide-m">Centro / local</th><th>Est.</th><th>Status</th><th class="hide-m">Coletado por</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
   <div class="pager"><button class="btn sm" id="prev">‹ Anterior</button><span id="pinfo"></span><button class="btn sm" id="next">Próxima ›</button></div>`;
@@ -29,6 +31,9 @@ export async function pageAtivos(view, app, _r, alive) {
   fillLocais();
 
   async function load() {
+    try { await loadInner(); } catch (e) { console.error(e); $('#tb').innerHTML = `<tr><td colspan="9" class="empty">${errorHtml(e, app.isGerente())}</td></tr>`; }
+  }
+  async function loadInner() {
     const tb = $('#tb');
     tb.innerHTML = '<tr><td colspan="9" class="loading">Carregando…</td></tr>';
     let rows;
@@ -54,7 +59,7 @@ export async function pageAtivos(view, app, _r, alive) {
       <td class="hide-m">${esc(a.centroNome || '')}<br><span class="muted">${esc(a.localNome || '')}</span></td>
       <td>${esc(a.estado || '')}</td><td><span class="badge st-${a.status}">${STATUS[a.status] || ''}</span></td>
       <td class="hide-m">${esc(a.criadoPorNome || '')}<br><span class="muted">${fmtDate(a.criadoEm)}</span></td>
-      <td class="acts"><button class="icon-btn" data-a="ver" title="Ver">👁</button><button class="icon-btn" data-a="edit" title="Editar">✎</button>${app.isGerente() ? '<button class="icon-btn danger" data-a="del" title="Excluir">🗑</button>' : ''}</td></tr>`).join('')
+      <td class="acts"><button class="icon-btn" data-a="ver" title="Ver">👁</button>${staff ? '<button class="icon-btn" data-a="edit" title="Editar">✎</button>' : ''}${app.isGerente() ? '<button class="icon-btn danger" data-a="del" title="Excluir">🗑</button>' : ''}</td></tr>`).join('')
       || '<tr><td colspan="9" class="empty">Nenhum ativo encontrado.</td></tr>';
     $('#prev').disabled = st.busca || st.page === 0;
     $('#next').disabled = st.busca || rows.length < PAGE;
@@ -76,7 +81,7 @@ export async function pageAtivos(view, app, _r, alive) {
   $('#fc').onchange = (e) => { st.centro = e.target.value; st.local = ''; fillLocais(); reset(); };
   $('#fl').onchange = (e) => { st.local = e.target.value; reset(); };
   $('#fs').onchange = (e) => { st.status = e.target.value; reset(); };
-  $('#fm').onchange = (e) => { st.meus = e.target.checked; reset(); };
+  if ($('#fm')) $('#fm').onchange = (e) => { st.meus = e.target.checked; reset(); };
   $('#next').onclick = () => { st.cursors[st.page + 1] = st.rows[st.rows.length - 1].plaqueta; st.page++; load(); };
   $('#prev').onclick = () => { st.page = Math.max(0, st.page - 1); load(); };
   load();
@@ -85,17 +90,27 @@ export async function pageAtivos(view, app, _r, alive) {
 export async function showAtivo(app, a) {
   const est = ESTADOS.find((e) => e[0] === a.estado);
   const f = (l, v) => `<div class="kv"><span>${l}</span><b>${esc(v || '—')}</b></div>`;
+  const attrs = Object.entries(a.atributos || {});
   await modal(`Ativo ${a.plaqueta}`, `
-    <div class="det-foto" id="dfoto">${a.temFoto ? 'Carregando foto…' : 'Sem foto'}</div>
+    <div class="det-fotos"><div class="det-foto" id="dfoto">${a.temFoto ? 'Carregando foto…' : 'Sem foto do bem'}</div><div class="det-foto" id="dfoto2">${a.temFoto2 ? 'Carregando foto…' : 'Sem foto da plaqueta'}</div></div>
     <h4>Informações básicas</h4><div class="kvs">
       ${f('Plaqueta', a.plaqueta)}${f('Nº antigo', a.numAntigo)}${f('Nome', a.nome)}${f('Detalhe', a.detalhe)}
       ${f('Marca', a.marca)}${f('Modelo', a.modelo)}${f('Nº de série', a.serie)}${f('TAG', a.tag)}
       ${f('Dimensão / capacidade', a.dimensao)}${f('Classe', a.classe)}${f('Estado', est ? `${est[0]} — ${est[1]}` : a.estado)}${f('Status', STATUS[a.status])}
       ${f('Ativo principal', a.principal || 'Ativo principal')}${f('Observação', a.obs)}</div>
+    ${a.tipo || attrs.length ? `<h4>${esc(a.tipo || 'Atributos')}</h4><div class="kvs">${attrs.map(([k, v]) => f(esc(k), v)).join('') || '<span class="muted">Sem atributos</span>'}</div>` : ''}
     <h4>Localização</h4><div class="kvs">${f('Centro de custo', a.centroNome)}${f('Local', a.localNome)}
       ${f('GPS', a.lat ? `${a.lat}, ${a.lng}` : '')}</div>
-    <h4>Auditoria</h4><div class="kvs">${f('Coletado por', a.criadoPorNome)}${f('Data da coleta', fmtDate(a.criadoEm))}${f('Última alteração', fmtDate(a.atualizadoEm))}${f('Conciliação', a.baseId ? `Base do cliente: ${a.baseId}${a.conciliadoManual ? ' (manual)' : ''}` : 'Sem vínculo')}</div>`,
+    <h4>Conciliação</h4><div class="kvs">${f('Registro contábil', a.baseId ? `${a.baseId}${a.conciliadoManual ? ' (manual)' : ''}` : 'Sem vínculo')}${f('Valor contábil', a.valorContabil != null ? fmtMoney(a.valorContabil) : '')}</div>
+    <h4>Histórico</h4><div id="dhist" class="hist"><span class="muted">Carregando…</span></div>`,
   { wide: true, actions: [{ label: 'Fechar' }], onOpen: (w) => {
-    if (a.temFoto) app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)).then((x) => { $('#dfoto', w).innerHTML = x?.data ? `<img src="${x.data}" alt="Foto">` : 'Foto indisponível'; });
+    if (a.temFoto || a.temFoto2) app.db.get(app.invPath(`fotos/${docId(a.plaqueta)}`)).then((x) => {
+      if (a.temFoto) $('#dfoto', w).innerHTML = x?.data ? `<img src="${x.data}" alt="Foto do bem">` : 'Foto indisponível';
+      if (a.temFoto2) $('#dfoto2', w).innerHTML = x?.data2 ? `<img src="${x.data2}" alt="Foto da plaqueta">` : 'Foto indisponível';
+    });
+    getHistorico(app, a.plaqueta).then((h) => {
+      $('#dhist', w).innerHTML = h.length ? h.map((x) => `<div class="hist-i"><div><b>${esc(x.acao)}</b> · ${esc(x.nome)} <span class="muted">${fmtDate(x.em)}</span></div>${x.detalhe ? `<div class="muted small">${esc(x.detalhe)}</div>` : ''}</div>`).join('')
+        : `<div class="hist-i"><b>Cadastrou</b> · ${esc(a.criadoPorNome || '')} <span class="muted">${fmtDate(a.criadoEm)}</span></div>`;
+    }).catch(() => { $('#dhist', w).innerHTML = '<span class="muted">Histórico indisponível offline.</span>'; });
   } });
 }

@@ -2,13 +2,16 @@ import { $, esc, toast } from '../util.js';
 import { clearCache } from '../services.js';
 
 export async function pageContexto(view, app) {
+  const cli = app.profile.perfil === 'cliente';
+  const w = cli ? { where: [['clienteId', '==', app.profile.clienteId || '-']] } : {};
   const [clientes, projetos, inventarios] = await Promise.all([
-    app.db.list('clientes'), app.db.list('projetos'), app.db.list('inventarios'),
+    cli ? app.db.get(`clientes/${app.profile.clienteId}`).then((c) => (c ? [c] : [])) : app.db.list('clientes'),
+    app.db.list('projetos', w), app.db.list('inventarios', w),
   ]);
   const byName = (a, b) => (a.nome || '').localeCompare(b.nome || '');
   clientes.sort(byName); projetos.sort(byName); inventarios.sort(byName);
   const invs = app.isGerente() ? inventarios : inventarios.filter((i) => i.status !== 'encerrado');
-  const sel = { c: app.ctx.clienteId || '', p: app.ctx.projetoId || '', i: app.ctx.inventarioId || '' };
+  const sel = { c: app.ctx.clienteId || (cli ? app.profile.clienteId : ''), p: app.ctx.projetoId || '', i: app.ctx.inventarioId || '' };
 
   function render() {
     const ps = projetos.filter((p) => p.clienteId === sel.c);
@@ -36,7 +39,7 @@ export async function pageContexto(view, app) {
       clearCache();
       app.setCtx({ clienteId: c.id, clienteNome: c.nome, projetoId: p.id, projetoNome: p.nome, inventarioId: i.id, inventarioNome: i.nome });
       toast('Inventário selecionado.');
-      app.go(app.isGerente() ? 'painel' : 'coleta');
+      app.go(app.profile.perfil === 'tecnico' ? 'coleta' : 'painel');
     };
   }
   render();

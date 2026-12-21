@@ -1,11 +1,2 @@
-// Configuração do Firebase do projeto "Vision Core - Inventario".
-// Cole aqui os dados de Configurações do projeto > Seus apps > App da Web (SDK do Firebase).
-// Com apiKey vazio, o sistema roda em MODO DEMONSTRAÇÃO (dados salvos só no navegador).
-export const firebaseConfig = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
-};
+// A configuração do Firebase fica em public/config.js (pode ser editada direto no GitHub, sem build).
+export const firebaseConfig = (typeof window !== 'undefined' && window.FIREBASE_CONFIG) || {};

@@ -1,4 +1,4 @@
-import { $, $$, esc, toast, modal, confirmBox, fmtMoney, fmtNum, docId, STATUS } from '../util.js';
+import { $, $$, esc, errorHtml, toast, modal, confirmBox, fmtMoney, fmtNum, docId, STATUS } from '../util.js';
 import { conciliar, desconciliar } from '../services.js';
 import { showAtivo } from './ativos.js';
 
@@ -33,6 +33,9 @@ export async function pageConciliacao(view, app, _r, alive) {
   };
 
   async function load() {
+    try { await loadInner(); } catch (e) { console.error(e); $('#tb').innerHTML = `<tr><td colspan="5" class="empty">${errorHtml(e, app.isGerente())}</td></tr>`; }
+  }
+  async function loadInner() {
     $$('.tab', view).forEach((t) => t.classList.toggle('on', t.dataset.t === st.tab));
     $('#desc').textContent = DESC[st.tab];
     const after = st.cursors[st.page];
