@@ -27,7 +27,7 @@ export async function pageLogin(root, app) {
         <img class="auth-logo" src="img/logo.png" alt="Vision Core">
         <div class="auth-title">${tab === 'setup' ? 'Configuração inicial' : tab === 'code' ? 'Primeiro acesso' : 'Entrar'}</div>
         <p class="auth-sub">${tab === 'setup' ? 'Crie a conta do primeiro gestor do sistema.' : tab === 'code' ? 'Use o código de acesso enviado pela coordenação.' : 'Acesse com seu nome de usuário (ou e-mail) e senha.'}</p>
-        ${app.db.mode === 'demo' ? '<div class="note warn">Modo demonstração: os dados ficam salvos só neste navegador.</div>' : ''}
+        ${app.db.mode === 'demo' ? `<div class="note warn">Modo demonstração: os dados ficam salvos só neste navegador.${first ? ' Por isso este aparelho ainda não tem gestor: crie aqui a conta para testar, ou ligue o sistema ao Firebase para todos compartilharem os mesmos dados.' : ''}</div>` : ''}
         ${first ? '' : `<div class="tabs small">
           <button class="tab ${tab === 'login' ? 'on' : ''}" data-t="login">Entrar</button>
           <button class="tab ${tab === 'code' ? 'on' : ''}" data-t="code">Primeiro acesso</button></div>`}
@@ -74,7 +74,7 @@ export async function pageLogin(root, app) {
       if (tab === 'code') {
         code = f.codigo.toUpperCase().replace(/\s/g, '');
         const c = await app.db.get(`codigos/${code}`);
-        if (!c) throw new Error('Código de acesso não encontrado.');
+        if (!c) throw new Error(app.db.mode === 'demo' ? 'Código não encontrado neste aparelho. No modo demonstração cada navegador tem os próprios dados: o código só funciona no mesmo navegador em que foi gerado. Para usar códigos entre computador e celular, o sistema precisa estar ligado ao Firebase.' : 'Código de acesso não encontrado. Confira as letras e números (sem espaços).');
         if (c.usado) throw new Error('Este código já foi utilizado.');
         if ((c.expiraMs && c.expiraMs < Date.now()) || (!c.expiraMs && c.expiraEm && c.expiraEm < nowISO())) throw new Error('Este código expirou. Peça um novo à coordenação.');
         perfil = c.perfil || 'tecnico';
