@@ -1,0 +1,209 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "localId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "centroId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "localId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "centroId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "localId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "centroId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "localId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ativos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "centroId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "criadoPor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "plaqueta",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "base",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "encontrado",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "numAntigo",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

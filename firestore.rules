@@ -1,0 +1,71 @@
+rules_version = '2';
+// Regras de segurança — Vision Core · Inventário de Ativos
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active() { return signed() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && me().ativo != false; }
+    function gestor() { return active() && me().perfil == 'gerente'; }
+    function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // Marca a criação do primeiro gestor (configuração inicial)
+    match /config/bootstrap {
+      allow get: if true;
+      allow create: if signed() && !exists(/databases/$(database)/documents/config/bootstrap)
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.perfil == 'gerente';
+    }
+
+    // Códigos de acesso: qualquer pessoa consulta um código pelo número; só gestor lista e cria
+    match /codigos/{code} {
+      allow get: if true;
+      allow list, create, delete: if gestor();
+      allow update: if gestor() || (signed()
+        && resource.data.usado == false && resource.data.expiraMs > request.time.toMillis()
+        && request.resource.data.usado == true && request.resource.data.usadoPor == request.auth.uid
+        && onlyKeys(['usado', 'usadoPor', 'usadoPorNome', 'usadoEm']));
+    }
+
+    match /users/{uid} {
+      allow read: if (signed() && request.auth.uid == uid) || gestor();
+      allow create: if signed() && request.auth.uid == uid && request.resource.data.ativo == true && (
+        // primeiro gestor do sistema
+        (request.resource.data.perfil == 'gerente' && !exists(/databases/$(database)/documents/config/bootstrap)
+          && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == uid)
+        // cadastro com código de acesso (o código é marcado como usado no mesmo lote)
+        || (request.resource.data.codigo is string
+          && get(/databases/$(database)/documents/codigos/$(request.resource.data.codigo)).data.usado == false
+          && get(/databases/$(database)/documents/codigos/$(request.resource.data.codigo)).data.perfil == request.resource.data.perfil
+          && getAfter(/databases/$(database)/documents/codigos/$(request.resource.data.codigo)).data.usadoPor == uid));
+      allow update: if gestor() || (signed() && request.auth.uid == uid && onlyKeys(['ultimoAcesso', 'nome']));
+      allow delete: if gestor();
+    }
+
+    match /clientes/{id} { allow read: if active(); allow write: if gestor(); }
+    match /projetos/{id} { allow read: if active(); allow write: if gestor(); }
+
+    match /inventarios/{inv} {
+      allow read: if active();
+      allow write: if gestor();
+
+      match /centros/{id} { allow read: if active(); allow write: if gestor(); }
+      match /locais/{id} {
+        allow read: if active();
+        allow create, delete: if gestor();
+        allow update: if gestor() || (active() && request.resource.data.status in ['andamento', 'fechado']
+          && onlyKeys(['status', 'fechadoPor', 'fechadoEm']));
+      }
+      match /ativos/{id} {
+        allow read, create, update: if active();
+        allow delete: if gestor() || (active() && resource.data.criadoPor == request.auth.uid);
+      }
+      match /fotos/{id} { allow read, write: if active(); }
+      match /base/{id} {
+        allow read: if active();
+        allow create, delete: if gestor();
+        allow update: if gestor() || (active() && onlyKeys(['encontrado', 'ativoId']));
+      }
+      match /stats/{id} { allow read, write: if active(); }
+    }
+  }
+}
