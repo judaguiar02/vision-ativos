@@ -50,7 +50,8 @@ export function createDemoStore() {
     onAuth(cb) { authCb = cb; setTimeout(emit, 0); return () => { authCb = null; }; },
     async login(email, senha) {
       const a = state.accounts[email.toLowerCase()];
-      if (!a || a.senha !== senha) { const e = new Error('auth'); e.code = 'auth/invalid-credential'; throw e; }
+      if (!a) throw new Error(`Não existe conta com o e-mail ${email} neste aparelho. No modo demonstração cada navegador tem os próprios usuários (e limpar os dados do site apaga todos).`);
+      if (a.senha !== senha) throw new Error('Senha incorreta.');
       state.session = { uid: a.uid, email: email.toLowerCase() }; save(); emit();
     },
     async register(email, senha) {

@@ -108,7 +108,9 @@ async function resolverLogin(app, v) {
   v = String(v || '').trim();
   if (v.includes('@')) return v;
   const u = await app.db.get(`usernames/${v.toLowerCase()}`);
-  if (!u?.email) { const e = new Error('Nome de usuário não encontrado.'); e.code = 'auth/user-not-found'; throw e; }
+  if (!u?.email) throw new Error(app.db.mode === 'demo'
+    ? `O nome de usuário "${v}" não existe neste aparelho. Tente entrar com o e-mail. Lembre: no modo demonstração cada navegador tem os próprios usuários, e limpar os dados do site apaga todos eles.`
+    : `O nome de usuário "${v}" não foi encontrado. Tente entrar com o e-mail.`);
   return u.email;
 }
 
