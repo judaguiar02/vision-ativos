@@ -19,7 +19,7 @@ Sistema próprio da Vision Core para inventário de ativos imobilizados: portal 
 | Procedimento | Técnico e gestor | Passo a passo da coleta e orientações do inventário |
 | Gestão | Gestor | Itens que não serão inventariados (foto, quem informou, PDF para e-mail), ocorrências do projeto (PDF), áreas (responsável, situação, fechar/reabrir, lançar), itens pendentes da base (lançar pelo sistema) e em dúvida, distribuição de plaquetas em lotes (entregar, recolher sobra, transferir, travar por técnico), equipe |
 | Cadastros | Gestor | Clientes (com grupo), projetos, inventários (situação, operadores, unidade, fuso, faixa, orientações), centros e locais, tipos de ativo |
-| Usuários e acessos | Gestor | Códigos de acesso para técnicos, gestores e clientes; perfil; desativar acesso |
+| Usuários e acessos | Gestor | O gestor cria o usuário (nome de usuário, e-mail, função, senha provisória, expiração); editar, bloquear, redefinir senha; vinculação de cliente |
 
 ## Testar antes de publicar (modo demonstração)
 
@@ -57,11 +57,12 @@ Para atualizar depois de qualquer alteração: `npm run deploy`.
 
 ## Primeiro uso
 
+0. **Configuração inicial:** abra o endereço do sistema com `?configurar` no final (ex.: `.../public/?configurar`) e crie a conta do primeiro gestor. Sem isso, a tela mostra só o login.
 1. **Cadastros** → cliente → projeto → inventário (com a faixa de plaquetas e a quantidade esperada).
 2. **Selecionar inventário**.
 3. **Importação** → baixar os modelos, preencher e importar a base do cliente e os centros/locais.
-4. **Usuários e acessos → Códigos de acesso** → gerar um código por técnico e enviar pelo WhatsApp (o texto pronto aparece na tela).
-5. O técnico abre o endereço no celular, toca em **Primeiro acesso**, informa o código e cria a senha. No Chrome do Android, menu ⋮ → **Instalar app** coloca o ícone na tela inicial.
+4. **Usuários e acessos → Criar usuário** → preencher os dados do técnico. O sistema mostra a mensagem pronta com usuário e senha provisória para enviar pelo WhatsApp.
+5. O técnico abre o endereço no celular, entra com o nome de usuário e a senha provisória e cria a própria senha. No Chrome do Android, menu ⋮ → **Instalar app** coloca o ícone na tela inicial.
 
 ## Funcionamento sem internet
 
@@ -83,7 +84,7 @@ Para atualizar depois de qualquer alteração: `npm run deploy`.
 
 ## Segurança
 
-- Só entra quem tem conta ativa. Técnicos só se cadastram com código de acesso válido (uso único, com validade).
+- Só entra quem tem conta ativa. Ninguém cria a própria conta: só o gestor cria acessos. No primeiro login a pessoa troca a senha provisória; o acesso pode ter data de expiração.
 - As permissões de cada perfil são aplicadas também no banco de dados, não só nas telas.
 - Toda inclusão, edição, exclusão e conciliação fica registrada no histórico do ativo, com nome e horário.
 - As regras estão em `firestore.rules` e são publicadas junto com o sistema.

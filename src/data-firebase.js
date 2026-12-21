@@ -1,8 +1,8 @@
 // Camada de dados: Firebase (Auth + Firestore com cache offline)
-import { initializeApp } from 'firebase/app';
+import { initializeApp, deleteApp } from 'firebase/app';
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signOut, sendPasswordResetEmail
+  signOut, sendPasswordResetEmail, updatePassword, inMemoryPersistence, setPersistence
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -47,6 +47,19 @@ export function createFirebaseStore(config) {
     async register(email, senha) { const c = await createUserWithEmailAndPassword(auth, email, senha); return { uid: c.user.uid, email }; },
     logout: () => signOut(auth),
     resetPassword: (email) => sendPasswordResetEmail(auth, email),
+    // o gestor cria a conta de outra pessoa sem perder a própria sessão (instância secundária do Firebase)
+    async createUser(email, senha) {
+      const sec = initializeApp(config, 'criar-' + Date.now());
+      try {
+        const sa = getAuth(sec);
+        await setPersistence(sa, inMemoryPersistence);
+        const c = await createUserWithEmailAndPassword(sa, email, senha);
+        await signOut(sa);
+        return { uid: c.user.uid, email };
+      } finally { await deleteApp(sec); }
+    },
+    changePassword: (nova) => updatePassword(auth.currentUser, nova),
+    adminSetPassword: null, // no Firebase a senha de outra pessoa só é trocada pelo link enviado por e-mail
 
     async get(path) {
       try { return toObj(await getDoc(ref(path))); }

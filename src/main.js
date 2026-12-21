@@ -162,10 +162,37 @@ async function onUser(u) {
     $('#out').onclick = () => app.db.logout();
     return;
   }
+  if (p.trocarSenha) return trocarSenha(root, u, p);
   app.profile = p;
   if (p.perfil === 'cliente' && app.ctx.clienteId && app.ctx.clienteId !== p.clienteId) app.ctx = {};
   app.db.set(`users/${u.uid}`, { ultimoAcesso: nowISO() }).catch(() => {});
   renderShell();
+}
+
+// primeiro acesso com senha provisória: a pessoa cria a própria senha
+function trocarSenha(root, u, p) {
+  root.innerHTML = `<div class="auth"><main class="auth-main" style="grid-column:1/-1"><div class="auth-card">
+    <img class="auth-logo" src="img/logo.png" alt="Vision Core">
+    <div class="auth-title">Crie a sua senha</div>
+    <p class="auth-sub">Olá, ${esc(p.primeiroNome || p.nome)}! Você entrou com uma senha provisória. Escolha agora a senha que vai usar daqui em diante.</p>
+    <form id="tf"><label>Nova senha<input name="s1" type="password" minlength="6" required autocomplete="new-password"></label>
+      <label>Repita a nova senha<input name="s2" type="password" minlength="6" required autocomplete="new-password"></label>
+      <div class="err" id="err"></div><button class="btn primary block big" type="submit">Salvar senha e entrar</button>
+      <button type="button" class="link-btn" id="out">Sair</button></form></div></main></div>`;
+  $('#out').onclick = () => app.db.logout();
+  $('#tf').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const s1 = $('[name=s1]').value, s2 = $('[name=s2]').value, err = $('#err');
+    if (s1.length < 6) return (err.textContent = 'A senha precisa ter pelo menos 6 caracteres.');
+    if (s1 !== s2) return (err.textContent = 'As duas senhas não são iguais.');
+    try {
+      await app.db.changePassword(s1);
+      await app.db.set(`users/${u.uid}`, { trocarSenha: false, senhaTrocadaEm: nowISO() });
+      onUser(u);
+    } catch (e) {
+      err.textContent = String(e.code || '').includes('requires-recent-login') ? 'Por segurança, saia e entre de novo com a senha provisória para trocar a senha.' : (e.message || 'Não foi possível salvar a senha.');
+    }
+  };
 }
 
 async function start() {

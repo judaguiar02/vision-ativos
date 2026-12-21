@@ -63,6 +63,15 @@ export function createDemoStore() {
       return { uid: id, email };
     },
     async logout() { state.session = null; save(); emit(); },
+    async createUser(email, senha) {
+      email = email.toLowerCase();
+      if (state.accounts[email]) { const e = new Error('exists'); e.code = 'auth/email-already-in-use'; throw e; }
+      if ((senha || '').length < 6) { const e = new Error('weak'); e.code = 'auth/weak-password'; throw e; }
+      const id = uid(); state.accounts[email] = { uid: id, senha }; save();
+      return { uid: id, email };
+    },
+    async changePassword(nova) { const a = state.accounts[state.session?.email]; if (a) { a.senha = nova; save(); } },
+    async adminSetPassword(email, nova) { const a = state.accounts[String(email).toLowerCase()]; if (a) { a.senha = nova; save(); } },
     async resetPassword() { /* sem e-mail no modo demonstração */ },
 
     async get(path) { const d = state.docs[path]; return d ? { id: path.split('/').pop(), ...d } : null; },

@@ -370,3 +370,6 @@ label.inline { margin: 0; font-size: .82rem; } label.inline input { margin-top: 
 .previa { margin-top: 12px; border-left: 4px solid var(--blue); }
 details.card > summary { cursor: pointer; color: var(--navy); }
 details.card[open] > summary { margin-bottom: 8px; }
+.auth-help { font-size: .82rem; color: var(--muted); text-align: center; margin: 14px 0 0; }
+.pw-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border: 1px dashed var(--line); border-radius: var(--r-s); padding: 10px 12px; margin-top: 12px; }
+.pw-box b { color: var(--navy); } .pw-box .muted { flex: 1; min-width: 200px; }

@@ -1,15 +1,10 @@
-// Gestão de usuários (mesma organização da Allensys): Usuários · Códigos de acesso · Vinculação de cliente
+// Gestão de usuários: o gestor cria os acessos · Usuários · Vinculação de cliente
 import { $, $$, esc, toast, modal, confirmBox, formData, nowISO, fmtDate, fmtDay } from '../util.js';
 import { icon } from '../icons.js';
 
-const genCode = () => {
-  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const r = crypto.getRandomValues(new Uint32Array(8));
-  return Array.from(r, (x) => abc[x % abc.length]).join('');
-};
 export const FUNCAO = { tecnico: 'Técnico', gerente: 'Gestor', cliente: 'Cliente' };
 const FCLS = { gerente: 'fn-g', tecnico: 'fn-t', cliente: 'fn-c' };
-const TABS = [['usuarios', 'Usuários', 'equipe'], ['codigos', 'Códigos de acesso', 'hash'], ['vinculo', 'Vinculação de cliente', 'pin']];
+const TABS = [['usuarios', 'Usuários', 'equipe'], ['vinculo', 'Vinculação de cliente', 'pin']];
 const expirado = (u) => u.expiraAcessoMs && u.expiraAcessoMs < Date.now();
 const statusBadge = (u) => (u.ativo === false ? '<span class="badge st-D">Inativo</span>' : expirado(u) ? '<span class="badge warn">Expirado</span>' : '<span class="badge st-L">Ativo</span>');
 const byName = (a, b) => (a.nome || '').localeCompare(b.nome || '');
@@ -18,7 +13,7 @@ export async function pageUsuarios(view, app, rest) {
   const tab = rest[0] || 'usuarios';
   view.innerHTML = `<div class="tabs">${TABS.map(([k, l, i]) => `<a class="tab ${k === tab ? 'on' : ''}" href="#/usuarios/${k}">${icon(i, 15)}${l}</a>`).join('')}</div><div id="tabv"><div class="loading">Carregando…</div></div>`;
   const v = $('#tabv');
-  return ({ codigos, vinculo }[tab] || usuarios)(v, app);
+  return ({ vinculo }[tab] || usuarios)(v, app);
 }
 
 // ======================================================= Usuários
@@ -29,7 +24,8 @@ async function usuarios(v, app) {
   v.innerHTML = `
   <div class="filters"><input id="ub" placeholder="Pesquisar usuários…">
     <select id="uf"><option value="">Todas as funções</option>${Object.entries(FUNCAO).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
-    <select id="us"><option value="">Todos os status</option><option value="ativo">Ativo</option><option value="inativo">Inativo</option><option value="expirado">Acesso expirado</option></select></div>
+    <select id="us"><option value="">Todos os status</option><option value="ativo">Ativo</option><option value="inativo">Inativo</option><option value="expirado">Acesso expirado</option></select>
+    <button class="btn primary" id="novo">${icon('plus', 16)} Criar usuário</button></div>
   <div class="table-wrap"><table class="tbl"><thead><tr><th>Nome</th><th>Usuário</th><th class="hide-m">Empresa</th><th>Função</th><th>Status</th><th class="hide-m">Expiração de acesso</th><th class="hide-m">Último acesso</th><th>Ações</th></tr></thead><tbody id="tb"></tbody></table></div>
   <div class="pager"><span id="pinfo"></span><span class="pp">Por página: <select id="pp"><option>10</option><option>25</option><option>50</option></select></span><button class="btn sm" id="prev">‹</button><button class="btn sm" id="next">›</button></div>`;
   const filtrados = () => rows.filter((u) => (!st.funcao || u.perfil === st.funcao)
@@ -55,6 +51,7 @@ async function usuarios(v, app) {
       toast(bloquear ? 'Acesso bloqueado.' : 'Acesso desbloqueado.'); usuarios(v, app);
     }));
   };
+  $('#novo').onclick = async () => { if (await criarUsuario(app, cls, rows)) usuarios(v, app); };
   $('#ub').oninput = (e) => { st.busca = e.target.value.trim().toLowerCase(); st.page = 0; render(); };
   $('#uf').onchange = (e) => { st.funcao = e.target.value; st.page = 0; render(); };
   $('#us').onchange = (e) => { st.status = e.target.value; st.page = 0; render(); };
@@ -82,7 +79,7 @@ async function editar(app, u, cls) {
       <p class="small">Defina uma data de expiração para o acesso do usuário. Deixe desmarcado para acesso ilimitado.</p>
       <label class="chk"><input type="checkbox" id="ex" ${exp ? 'checked' : ''} ${eu ? 'disabled' : ''}> Definir data de expiração do acesso</label>
       <label id="exw" ${exp ? '' : 'hidden'}>Acesso válido até (inclusive)<input type="date" name="expira" value="${esc(exp)}" ${eu ? 'disabled' : ''}></label></div>
-    ${eu ? '<p class="muted small">Você não pode mudar a própria função, status ou expiração.</p>' : ''}
+    ${eu ? '<p class="muted small">Você não pode mudar a própria função, status ou expiração.</p>' : `<div class="pw-box"><b>Senha</b><span class="muted small">${app.db.adminSetPassword ? 'Gera uma nova senha provisória; a pessoa cria a própria senha ao entrar.' : 'Envia para o e-mail da pessoa um link para criar uma nova senha.'}</span><button type="button" class="btn sm" id="rpw">${app.db.adminSetPassword ? 'Gerar nova senha provisória' : 'Enviar link de nova senha'}</button></div>`}
     <div class="err" id="ee"></div></form>`, {
     actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar alterações', cls: 'primary', onClick: async (w) => {
       const f = formData($('#ef', w)), e = $('#ee', w);
@@ -99,105 +96,90 @@ async function editar(app, u, cls) {
       await app.db.set(`users/${u.id}`, d); toast('Usuário atualizado.'); return true;
     } }],
     onOpen: (w) => {
+      const rpw = $('#rpw', w);
+      if (rpw) rpw.onclick = async () => {
+        rpw.disabled = true;
+        try {
+          if (app.db.adminSetPassword) {
+            const nova = senhaProvisoria();
+            await app.db.adminSetPassword(u.email, nova); await app.db.set(`users/${u.id}`, { trocarSenha: true });
+            await mostrarAcesso(app, { ...u, senha: nova });
+          } else { await app.db.resetPassword(u.email); toast(`Link de nova senha enviado para ${u.email}.`); }
+        } catch (err) { toast(err.message || 'Não foi possível redefinir a senha.', 'err'); }
+        rpw.disabled = false;
+      };
       $('#ex', w).onchange = (ev) => ($('#exw', w).hidden = !ev.target.checked);
       $('#ep', w).onchange = (ev) => ($('#ecw', w).hidden = ev.target.value !== 'cliente');
     },
   });
 }
 
-// ======================================================= Códigos de acesso
-async function codigos(v, app) {
-  const [rows, cls] = await Promise.all([app.db.list('codigos'), app.db.list('clientes')]);
-  rows.sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
-  cls.sort(byName);
-  let todos = false;
-  const venc = (c) => (c.expiraMs ? c.expiraMs < Date.now() : c.expiraEm < nowISO());
-  const sit = (c) => (c.revogado ? '<span class="badge muted">Revogado</span>' : c.usado ? '<span class="badge muted">Usado</span>' : venc(c) ? '<span class="badge st-D">Expirado</span>' : '<span class="badge st-L">Disponível</span>');
-  v.innerHTML = `
-  <div class="sec-h"><h3>Códigos de registro</h3><div class="sec-a"><label class="chk"><input type="checkbox" id="tod"> Mostrar usados / expirados</label><button class="btn primary sm" id="massa">${icon('mail', 15)} Convite em massa</button></div></div>
-  <div class="note inote">${icon('info', 16)}<span>Os códigos de registro são de uso único e expiram após o período escolhido. A pessoa abre o sistema, toca em <b>Primeiro acesso</b> e cria o próprio nome de usuário e senha com o código.</span></div>
-  <div class="card"><h4 class="form-sec">Gerar novo código</h4>
-    <div class="gen-row"><span class="muted small">Selecionar função *</span>
-      <div class="chips">${Object.entries(FUNCAO).map(([k, l]) => `<button class="chip-btn ${FCLS[k]}" data-f="${k}">${icon(k === 'cliente' ? 'pin' : k === 'gerente' ? 'gestao' : 'user', 15)} ${l}</button>`).join('')}</div>
-      <label class="inline">Validade (dias)<input id="dias" type="number" min="1" max="60" value="7"></label>
-      <label class="inline grow">Enviado para (opcional)<input id="para" placeholder="Nome, telefone ou e-mail"></label></div></div>
-  <div class="card"><div class="sec-h"><h4 class="form-sec">Códigos recentes <span class="cnt" id="cnt"></span></h4></div>
-    <div class="table-wrap flat"><table class="tbl"><thead><tr><th>Código</th><th>Função</th><th class="hide-m">Enviado para</th><th>Status</th><th class="hide-m">Criado</th><th class="hide-m">Expira</th><th class="hide-m">Usado por</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div>`;
-  const render = () => {
-    const fs = rows.filter((c) => todos || (!c.usado && !c.revogado && !venc(c)));
-    $('#cnt').textContent = fs.length;
-    $('#tb').innerHTML = fs.map((c) => `<tr data-id="${esc(c.id)}"><td><b class="mono">${esc(c.id)}</b></td><td><span class="badge ${FCLS[c.perfil] || ''}">${FUNCAO[c.perfil] || c.perfil}</span>${c.perfil === 'cliente' ? `<br><span class="muted small">${esc(cls.find((x) => x.id === c.clienteId)?.nome || '')}</span>` : ''}</td>
-      <td class="hide-m">${esc(c.enviadoPara || '—')}</td><td>${sit(c)}</td><td class="hide-m">${fmtDate(c.criadoEm)}</td><td class="hide-m">${fmtDate(c.expiraEm)}</td><td class="hide-m">${esc(c.usadoPorNome || '—')}</td>
-      <td class="acts">${!c.usado && !c.revogado && !venc(c) ? `<button class="btn sm" data-a="ver">Mensagem</button><button class="icon-btn danger" data-a="rev" title="Revogar código">${icon('trash')}</button>` : ''}</td></tr>`).join('')
-      || `<tr><td colspan="8" class="empty">${rows.length ? 'Nenhum código disponível. Marque "Mostrar usados / expirados" para ver o histórico.' : 'Ainda não há códigos de registro.'}</td></tr>`;
-    $$('[data-a]', v).forEach((b) => (b.onclick = async () => {
-      const c = rows.find((x) => x.id === b.closest('tr').dataset.id);
-      if (b.dataset.a === 'ver') return mostrarCodigos(app, [c]);
-      if (!(await confirmBox('Revogar código', `O código ${c.id} deixa de funcionar.`, 'Revogar', 'danger'))) return;
-      await app.db.del(`codigos/${c.id}`); toast('Código revogado.'); codigos(v, app);
-    }));
-  };
-  $('#tod').onchange = (e) => { todos = e.target.checked; render(); };
-  $$('[data-f]', v).forEach((b) => (b.onclick = async () => {
-    const perfil = b.dataset.f;
-    let clienteId = null;
-    if (perfil === 'cliente') {
-      if (!cls.length) return toast('Cadastre o cliente antes de gerar o código.', 'warn');
-      clienteId = await modal('Código para cliente', `<label>Cliente *<select id="cc">${cls.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select></label><p class="muted small">O usuário do cliente só vê o painel, os ativos, os relatórios e as aprovações deste cliente.</p>`,
-        { actions: [{ label: 'Cancelar', value: null }, { label: 'Gerar código', cls: 'primary', onClick: (w) => $('#cc', w).value }] });
-      if (!clienteId) return;
-    }
-    const [c] = await criarCodigos(app, perfil, clienteId, +$('#dias').value || 7, [$('#para').value.trim()]);
-    $('#para').value = '';
-    await mostrarCodigos(app, [c]);
-    codigos(v, app);
-  }));
-  $('#massa').onclick = async () => {
-    const res = await modal('Enviar convites em massa por e-mail', `<form id="mf"><p class="muted">Gera um código para cada e-mail.</p>
-      <div class="g2"><label>Função *<select name="perfil" id="mp">${Object.entries(FUNCAO).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
-        <label>Expiração do código (dias)<input name="dias" type="number" min="1" max="60" value="7"></label></div>
-      <label id="mcw" hidden>Cliente *<select name="clienteId">${cls.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select></label>
-      <label>Endereços de e-mail *<textarea name="emails" rows="6" placeholder="tecnico1@exemplo.com&#10;tecnico2@exemplo.com"></textarea></label>
-      <p class="muted small">Um e-mail por linha ou separados por vírgula. Máximo de 100.</p><div class="err" id="me"></div></form>`, {
-      onOpen: (w) => {
-        $('#mp', w).onchange = (e) => ($('#mcw', w).hidden = e.target.value !== 'cliente');
-        const ta = $('[name=emails]', w), btn = w.querySelector('.modal-foot .primary');
-        const cnt = () => { const n = parse(ta.value).length; btn.textContent = `Gerar ${n} convite${n === 1 ? '' : 's'}`; };
-        ta.oninput = cnt; cnt();
-      },
-      actions: [{ label: 'Cancelar', value: null }, { label: 'Gerar convites', cls: 'primary', onClick: async (w) => {
-        const f = formData($('#mf', w)), emails = parse(f.emails), e = $('#me', w);
-        if (!emails.length) { e.textContent = 'Informe pelo menos um e-mail válido.'; return false; }
-        if (emails.length > 100) { e.textContent = 'Máximo de 100 e-mails por vez.'; return false; }
-        if (f.perfil === 'cliente' && !f.clienteId) { e.textContent = 'Escolha o cliente.'; return false; }
-        return criarCodigos(app, f.perfil, f.perfil === 'cliente' ? f.clienteId : null, +f.dias || 7, emails);
-      } }] });
-    if (!res) return;
-    await mostrarCodigos(app, res);
-    codigos(v, app);
-  };
-  render();
-}
-const parse = (t) => [...new Set(String(t || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
+// ======================================================= Criar usuário (o gestor cria o acesso)
+export const senhaProvisoria = () => {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const r = crypto.getRandomValues(new Uint32Array(8));
+  return Array.from(r, (x) => abc[x % abc.length]).join('');
+};
 
-async function criarCodigos(app, perfil, clienteId, dias, destinos) {
-  const expMs = Date.now() + Math.max(1, Math.min(60, dias)) * 86400000, exp = new Date(expMs).toISOString();
-  const out = destinos.map((para) => ({ id: genCode(), perfil, clienteId, usado: false, expiraEm: exp, expiraMs: expMs, enviadoPara: para || '', criadoEm: nowISO(), criadoPor: app.user.uid, criadoPorNome: app.profile.nome }));
-  await app.db.batch(out.map(({ id, ...d }) => ({ type: 'set', path: `codigos/${id}`, merge: false, data: d })));
-  return out;
+async function criarUsuario(app, cls, rows) {
+  const senha0 = senhaProvisoria();
+  const res = await modal('Criar usuário', `<form id="cf">
+    <h4 class="form-sec">Informações básicas</h4>
+    <div class="g2"><label>Nome *<input name="primeiroNome" required></label><label>Sobrenome *<input name="sobrenome" required></label></div>
+    <div class="g2"><label>Nome de usuário *<input name="usuario" required placeholder="ex.: carlos.silva" autocapitalize="none" spellcheck="false"></label><label>E-mail *<input name="email" type="email" required></label></div>
+    <div class="g2"><label>Telefone<input name="telefone" type="tel" placeholder="(11) 99999-9999"></label><label>Empresa<input name="empresa" placeholder="Vision Core"></label></div>
+    <div class="g2"><label>Função *<select name="perfil" id="cp">${Object.entries(FUNCAO).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <label>Senha provisória *<input name="senha" value="${senha0}" minlength="6" autocomplete="off" class="mono"></label></div>
+    <label id="ccw" hidden>Cliente *<select name="clienteId">${cls.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('') || '<option value="">Cadastre o cliente primeiro</option>'}</select></label>
+    <p class="muted small">A pessoa entra com o nome de usuário e a senha provisória e, no primeiro acesso, o sistema pede para ela criar a própria senha.</p>
+    <div class="exp-box"><div class="exp-t">${icon('relogio', 18)} Data de expiração do acesso</div>
+      <p class="small">Para freelancers, defina até quando o acesso vale. Deixe desmarcado para acesso ilimitado.</p>
+      <label class="chk"><input type="checkbox" id="cex"> Definir data de expiração do acesso</label>
+      <label id="cexw" hidden>Acesso válido até (inclusive)<input type="date" name="expira"></label></div>
+    <div class="err" id="ce"></div></form>`, {
+    actions: [{ label: 'Cancelar', value: null }, { label: 'Criar usuário', cls: 'primary', onClick: async (w) => {
+      const f = formData($('#cf', w)), e = $('#ce', w);
+      const usuario = String(f.usuario || '').trim().toLowerCase(), email = String(f.email || '').trim().toLowerCase();
+      if (!f.primeiroNome?.trim() || !f.sobrenome?.trim()) { e.textContent = 'Informe nome e sobrenome.'; return false; }
+      if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) { e.textContent = 'Nome de usuário: de 3 a 40 letras sem acento, números, ponto, hífen ou sublinhado (ex.: carlos.silva).'; return false; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { e.textContent = 'Informe um e-mail válido.'; return false; }
+      if ((f.senha || '').length < 6) { e.textContent = 'A senha provisória precisa ter pelo menos 6 caracteres.'; return false; }
+      if (f.perfil === 'cliente' && !f.clienteId) { e.textContent = 'Escolha o cliente.'; return false; }
+      if ($('#cex', w).checked && !f.expira) { e.textContent = 'Escolha a data de expiração.'; return false; }
+      if (rows.some((u) => (u.usuario || '') === usuario) || (await app.db.get(`usernames/${usuario}`))) { e.textContent = 'Este nome de usuário já existe. Escolha outro.'; return false; }
+      try {
+        const u = await app.db.createUser(email, f.senha);
+        const nome = `${f.primeiroNome.trim()} ${f.sobrenome.trim()}`;
+        const perfil = { nome, primeiroNome: f.primeiroNome.trim(), sobrenome: f.sobrenome.trim(), usuario, email, telefone: f.telefone || '',
+          empresa: f.empresa || (f.perfil === 'cliente' ? cls.find((c) => c.id === f.clienteId)?.nome || '' : 'Vision Core'), perfil: f.perfil, ativo: true,
+          clienteId: f.perfil === 'cliente' ? f.clienteId : null, trocarSenha: true, expiraAcessoMs: $('#cex', w).checked ? new Date(`${f.expira}T23:59:59`).getTime() : null,
+          criadoEm: nowISO(), criadoPor: app.user.uid, criadoPorNome: app.profile.nome };
+        await app.db.batch([{ type: 'set', path: `users/${u.uid}`, data: perfil, merge: false }, { type: 'set', path: `usernames/${usuario}`, data: { uid: u.uid, email }, merge: false }]);
+        return { ...perfil, senha: f.senha };
+      } catch (err) {
+        e.textContent = err.code?.includes('email-already-in-use') ? 'Este e-mail já tem cadastro no sistema.' : err.code?.includes('weak-password') ? 'Senha fraca: use pelo menos 6 caracteres.' : (err.message || 'Não foi possível criar o usuário.');
+        return false;
+      }
+    } }],
+    onOpen: (w) => {
+      $('#cp', w).onchange = (ev) => ($('#ccw', w).hidden = ev.target.value !== 'cliente');
+      $('#cex', w).onchange = (ev) => ($('#cexw', w).hidden = !ev.target.checked);
+    },
+  });
+  if (!res) return false;
+  toast(`Usuário ${res.usuario} criado.`);
+  await mostrarAcesso(app, res);
+  return true;
 }
 
-function mostrarCodigos(app, lista) {
+/** Mensagem pronta com usuário e senha provisória para enviar à pessoa. */
+function mostrarAcesso(app, u) {
   const url = location.origin + location.pathname;
-  const msg = (c) => `Olá! Seu acesso ao sistema de inventário da Vision Core (${FUNCAO[c.perfil]}):\n1. Abra ${url}\n2. Toque em "Primeiro acesso"\n3. Use o código ${c.id} (válido até ${fmtDate(c.expiraEm)})`;
-  const comEmail = lista.filter((c) => c.enviadoPara?.includes('@'));
-  return modal(lista.length === 1 ? `Código ${lista[0].id}` : `${lista.length} códigos gerados`, `
-    ${lista.length === 1 ? `<p>Envie esta mensagem para a pessoa (WhatsApp, e-mail…):</p><textarea id="t" rows="5" readonly>${esc(msg(lista[0]))}</textarea>`
-      : `<p>Os códigos foram gerados. O sistema não dispara e-mails sozinho: use "Abrir e-mail" em cada linha ou copie tudo.</p>
-        <div class="table-wrap flat"><table class="tbl compact"><thead><tr><th>Para</th><th>Código</th><th></th></tr></thead><tbody>${lista.map((c) => `<tr><td>${esc(c.enviadoPara || '—')}</td><td class="mono"><b>${esc(c.id)}</b></td><td>${c.enviadoPara?.includes('@') ? `<a class="btn sm" href="mailto:${encodeURIComponent(c.enviadoPara)}?subject=${encodeURIComponent('Acesso ao sistema de inventário — Vision Core')}&body=${encodeURIComponent(msg(c))}">Abrir e-mail</a>` : ''}</td></tr>`).join('')}</tbody></table></div>
-        <textarea id="t" hidden>${esc(lista.map((c) => `${c.enviadoPara ? c.enviadoPara + ': ' : ''}${c.id}`).join('\n') + `\n\nAbra ${url}, toque em "Primeiro acesso" e use o seu código.`)}</textarea>`}
-    ${lista.length === 1 && comEmail.length ? `<a class="btn sm" href="mailto:${encodeURIComponent(comEmail[0].enviadoPara)}?subject=${encodeURIComponent('Acesso ao sistema de inventário — Vision Core')}&body=${encodeURIComponent(msg(comEmail[0]))}">${icon('mail', 15)} Abrir e-mail para ${esc(comEmail[0].enviadoPara)}</a>` : ''}`, {
-    actions: [{ label: lista.length === 1 ? 'Copiar mensagem' : 'Copiar todos', onClick: async (w) => { try { await navigator.clipboard.writeText($('#t', w).value); toast('Copiado.'); } catch { const t = $('#t', w); t.hidden = false; t.select(); } return false; } }, { label: 'Fechar', cls: 'primary', value: true }] });
+  const msg = `Olá, ${u.primeiroNome || u.nome}! Seu acesso ao sistema de inventário da Vision Core:\nEndereço: ${url}\nUsuário: ${u.usuario || u.email}\nSenha provisória: ${u.senha}\nNo primeiro acesso o sistema vai pedir para você criar a sua senha.`;
+  return modal('Acesso pronto', `<p>Envie estes dados para <b>${esc(u.nome)}</b> (WhatsApp ou e-mail). A senha provisória só aparece agora.</p>
+    <textarea id="t" rows="6" readonly>${esc(msg)}</textarea>
+    ${u.email ? `<a class="btn sm" href="mailto:${encodeURIComponent(u.email)}?subject=${encodeURIComponent('Acesso ao sistema de inventário — Vision Core')}&body=${encodeURIComponent(msg)}">${icon('mail', 15)} Abrir e-mail para ${esc(u.email)}</a>` : ''}`, {
+    actions: [{ label: 'Copiar mensagem', onClick: async (w) => { try { await navigator.clipboard.writeText($('#t', w).value); toast('Copiado.'); } catch { $('#t', w).select(); } return false; } }, { label: 'Fechar', cls: 'primary', value: true }] });
 }
 
 // ======================================================= Vinculação de cliente

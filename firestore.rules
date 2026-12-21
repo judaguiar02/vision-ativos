@@ -37,13 +37,14 @@ service cloud.firestore {
     // nome de usuário → e-mail (login por nome de usuário)
     match /usernames/{nome} {
       allow get: if true;
-      allow create: if signed() && request.resource.data.uid == request.auth.uid;
+      allow create: if gestor() || (signed() && request.resource.data.uid == request.auth.uid);
       allow update, delete: if gestor();
     }
 
     match /users/{uid} {
       allow read: if (signed() && request.auth.uid == uid) || gestor();
-      allow create: if signed() && request.auth.uid == uid && request.resource.data.ativo == true && (
+      // o gestor cria os acessos da equipe e dos clientes
+      allow create: if gestor() || signed() && request.auth.uid == uid && request.resource.data.ativo == true && (
         // primeiro gestor do sistema
         (request.resource.data.perfil == 'gerente' && !exists(/databases/$(database)/documents/config/bootstrap)
           && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == uid)
@@ -53,7 +54,7 @@ service cloud.firestore {
           && codigo(request.resource.data.codigo).perfil == request.resource.data.perfil
           && (request.resource.data.perfil != 'cliente' || codigo(request.resource.data.codigo).clienteId == request.resource.data.clienteId)
           && getAfter(/databases/$(database)/documents/codigos/$(request.resource.data.codigo)).data.usadoPor == uid));
-      allow update: if gestor() || (signed() && request.auth.uid == uid && onlyKeys(['ultimoAcesso', 'nome']));
+      allow update: if gestor() || (signed() && request.auth.uid == uid && onlyKeys(['ultimoAcesso', 'trocarSenha', 'senhaTrocadaEm']));
       allow delete: if gestor();
     }
 

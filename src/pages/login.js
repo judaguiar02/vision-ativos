@@ -4,7 +4,10 @@ import { icon } from '../icons.js';
 export async function pageLogin(root, app) {
   let boot = null;
   try { boot = await app.db.get('config/bootstrap'); } catch { boot = { offline: true }; }
-  const first = !boot;
+  // a configuração inicial (criar o primeiro gestor) só aparece pelo endereço com ?configurar
+  const configurar = /[?&]configurar\b/.test(location.search) || location.hash.includes('configurar');
+  const first = !boot && configurar;
+  const semGestor = !boot && !configurar;
   let tab = first ? 'setup' : 'login';
 
   function render() {
@@ -27,10 +30,8 @@ export async function pageLogin(root, app) {
         <img class="auth-logo" src="img/logo.png" alt="Vision Core">
         <div class="auth-title">${tab === 'setup' ? 'Configuração inicial' : tab === 'code' ? 'Primeiro acesso' : 'Entrar'}</div>
         <p class="auth-sub">${tab === 'setup' ? 'Crie a conta do primeiro gestor do sistema.' : tab === 'code' ? 'Use o código de acesso enviado pela coordenação.' : 'Acesse com seu nome de usuário (ou e-mail) e senha.'}</p>
-        ${app.db.mode === 'demo' ? `<div class="note warn">Modo demonstração: os dados ficam salvos só neste navegador.${first ? ' Por isso este aparelho ainda não tem gestor: crie aqui a conta para testar, ou ligue o sistema ao Firebase para todos compartilharem os mesmos dados.' : ''}</div>` : ''}
-        ${first ? '' : `<div class="tabs small">
-          <button class="tab ${tab === 'login' ? 'on' : ''}" data-t="login">Entrar</button>
-          <button class="tab ${tab === 'code' ? 'on' : ''}" data-t="code">Primeiro acesso</button></div>`}
+        ${app.db.mode === 'demo' && !semGestor ? `<div class="note warn">Modo demonstração: os dados ficam salvos só neste navegador.${first ? ' Por isso este aparelho ainda não tem gestor: crie aqui a conta para testar, ou ligue o sistema ao Firebase para todos compartilharem os mesmos dados.' : ''}</div>` : ''}
+
         <form id="f" autocomplete="on">
           ${tab !== 'login' ? `<div class="g2"><label>Nome *<input name="primeiroNome" required autocomplete="given-name"></label><label>Sobrenome *<input name="sobrenome" required autocomplete="family-name"></label></div>
           <label>Nome de usuário *<input name="usuario" required autocomplete="username" placeholder="ex.: juliana.aguiar" autocapitalize="none" spellcheck="false"></label>
@@ -43,6 +44,8 @@ export async function pageLogin(root, app) {
           <button class="btn primary block big" type="submit">${tab === 'login' ? 'Entrar' : 'Criar acesso'}</button>
           ${tab === 'login' ? '<button type="button" class="link-btn" id="forgot">Esqueceu sua senha?</button>' : ''}
         </form>
+        ${semGestor ? `<div class="note warn">${app.db.mode === 'demo' ? 'Este aparelho ainda não tem usuários (modo demonstração: cada aparelho guarda os próprios dados).' : 'O sistema ainda não foi configurado.'} A coordenação faz a configuração inicial pelo endereço que termina em <b>?configurar</b>.</div>` : ''}
+        ${tab === 'login' ? '<p class="auth-help">Não tem acesso? Peça à coordenação da Vision Core: ela cria o seu usuário e envia a senha provisória.</p>' : ''}
         <div class="auth-foot">Inventário de Ativos · Vision Core</div>
       </div></main>
     </div>`;
@@ -73,6 +76,9 @@ export async function pageLogin(root, app) {
       let perfil = 'gerente', code = null, clienteId = null;
       if (tab === 'code') {
         code = f.codigo.toUpperCase().replace(/\s/g, '');
+        // aceita a mensagem inteira colada: pega o código de 8 caracteres de dentro dela
+        const m8 = f.codigo.toUpperCase().match(/C[OÓ]DIGO\s+([A-Z0-9]{8})\b/) || f.codigo.toUpperCase().match(/\b([A-HJ-NP-Z2-9]{8})\b/);
+        if (code.length !== 8 && m8) code = m8[1];
         const c = await app.db.get(`codigos/${code}`);
         if (!c) throw new Error(app.db.mode === 'demo' ? 'Código não encontrado neste aparelho. No modo demonstração cada navegador tem os próprios dados: o código só funciona no mesmo navegador em que foi gerado. Para usar códigos entre computador e celular, o sistema precisa estar ligado ao Firebase.' : 'Código de acesso não encontrado. Confira as letras e números (sem espaços).');
         if (c.usado) throw new Error('Este código já foi utilizado.');
